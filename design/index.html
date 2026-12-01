@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Window grid: every window keeps its seat</title>
+<style>
+  /* no panel: the grid sits straight on the desktop wallpaper; blue means "this one" */
+  :root { --glass:#242424; --edge:#ffffff24; --fill:#00000066; --text:#f5f5f5; --soft:#bdbdbd; --pick:#3f6fe8; --key:#f4f3f8; --keytext:#252525; }
+  * { box-sizing:border-box; margin:0; }
+  body { font:15px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color:var(--text); height:100dvh; overflow:hidden;
+    /* a copy of the desktop picture; a real app would be see-through. The light shade keeps text readable */
+    background:linear-gradient(#0003,#0003), url(wallpaper.jpg) center/cover #141414; text-shadow:0 1px 4px #000c; }
+  button { font:inherit; color:inherit; cursor:pointer; border:0; background:none; }
+  button:focus-visible { outline:2px solid #9db9ff; outline-offset:2px; }
+  [hidden] { display:none !important; }
+
+  #grid { position:absolute; inset:0; display:flex; flex-direction:column; overflow:hidden; animation:in .18s ease-out; }
+  .shot, kbd, .count, .num, .wall, #look { text-shadow:none; }
+  #desk { position:absolute; inset:0; display:grid; place-items:center; padding:24px; text-align:center; }
+  header { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; padding:16px 22px 14px; }
+  h1 { font-size:22px; letter-spacing:-.02em; }
+  header p { color:var(--text); }
+  .btn { background:var(--fill); border:1px solid var(--edge); border-radius:8px; padding:6px 13px; font-size:13px; }
+  .btn:hover { background:#000000a6; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  #find { font:inherit; color:var(--text); background:#0000004d; border:1px solid var(--edge); border-radius:10px; padding:7px 14px; flex:0 1 340px; min-width:180px; }
+  #find::placeholder { color:var(--soft); }
+  #find:focus { outline:3px solid #6f95f5; outline-offset:0; }
+
+  #area { flex:1; min-height:0; display:flex; }
+  #rows { flex:1; min-width:0; overflow-y:auto; padding:6px 14px; }
+  .row { display:grid; grid-template-columns:36px 152px minmax(0,1fr); grid-template-rows:auto 1fr; border-radius:12px; padding-left:6px; }
+  .row:hover { background:#ffffff0a; }
+  .count { display:none; }
+  .icon { grid-row:1; width:28px; height:28px; margin-top:16px; display:grid; place-items:center; border-radius:8px; font-weight:700; font-size:14px; color:#fff; text-shadow:0 1px 1px #0006; background:linear-gradient(160deg,hsl(var(--h) 72% 62%),hsl(var(--h) 66% 42%)); box-shadow:inset 0 1px #ffffff59; }
+  .app { grid-column:2; grid-row:1; padding:19px 10px 0 0; }
+  .app h2 { font-size:15px; font-weight:600; }
+  .app button { color:var(--soft); font-size:13px; padding:4px 0; }
+  .app button:hover { color:var(--text); }
+  .seats { grid-column:3; grid-row:1 / span 2; display:flex; gap:20px; overflow-x:auto; padding:15px 12px 6px; scroll-padding:12px; scrollbar-width:none; }
+  .seat { position:relative; flex:0 0 196px; min-width:0; height:130px; }
+  .seat.empty { height:102px; margin-bottom:28px; display:grid; place-items:center; border:1px dashed #ffffff40; border-radius:10px; color:var(--soft); font-size:12px; }
+  .seat.miss { opacity:.2; }
+
+  .pick { display:block; width:100%; text-align:left; border-radius:10px; }
+  .shot { display:block; height:102px; border-radius:10px; background:#f7f9fd; overflow:hidden; box-shadow:0 10px 24px #0004; transition:transform .12s; }
+  .pick:hover .shot, .pick:focus-visible .shot { transform:translateY(-4px); }
+  .seat.hit .shot { outline:3px solid #8fadff; }
+  .name { display:block; padding-top:6px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  kbd { position:absolute; left:-8px; top:-9px; width:26px; height:26px; display:grid; place-items:center; border-radius:7px; background:var(--key); color:var(--keytext); font:700 14px ui-rounded, -apple-system, system-ui, sans-serif; box-shadow:0 2px 0 #8f8f8f, 0 4px 10px #0005; pointer-events:none; }
+  .close { position:absolute; right:-8px; top:-9px; width:24px; height:24px; border-radius:50%; background:#363636; border:1px solid var(--edge); line-height:1; opacity:0; }
+  .seat:hover .close, .seat:focus-within .close { opacity:1; }
+  @media (hover:none) { .close { opacity:1; } }
+  footer { padding:9px 22px 11px; text-align:center; color:var(--text); font-size:12.5px; }
+
+  /* petals view: only app icons, each opening its windows around itself */
+  .petals header p, .petals .seats { display:none; }
+  :root { --i:clamp(48px,min(max(66px,calc((100vh - 200px) / 4 - 40px)),13vw),128px); } /* app icon size in the petals view; vw keeps it inside its column */
+  .petals #rows { display:grid; grid-template-columns:repeat(5,minmax(0,200px)); grid-auto-rows:clamp(96px,calc((100vh - 200px) / 4),175px); justify-content:center; align-content:safe center; padding:0; }
+  .petals .row { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:0; }
+  .petals .row:hover { background:none; }
+  .petals .row.pending { box-shadow:none; background:none; }
+  .petals .icon { width:var(--i); height:var(--i); margin:0; border-radius:calc(var(--i) * .27); font-size:calc(var(--i) * .43); box-shadow:inset 0 1px #ffffff59, 0 10px 24px #0006; }
+  .petals .row:hover .icon { filter:brightness(1.12); }
+  .petals .app { padding:0; }
+  .petals .app h2 { font-size:clamp(13px,1.9vh,17px); font-weight:500; }
+  .petals .app button { position:absolute; top:calc(50% + var(--i) / 2 - 46px); right:calc(50% - var(--i) / 2 - 15px); width:22px; height:22px; padding:0; border-radius:50%; background:#363636; border:1px solid var(--edge); line-height:1; opacity:0; }
+  .petals .row:hover .app button, .petals .app button:focus-visible { opacity:1; }
+  .petals .count { display:grid; place-items:center; position:absolute; top:calc(50% - var(--i) / 2 - 23px); left:calc(50% + var(--i) / 2 - 15px); min-width:23px; height:23px; padding:0 6px; border-radius:12px; background:#fff; color:#1c1c1c; font:700 13px ui-rounded, -apple-system, system-ui, sans-serif; box-shadow:0 2px 8px #0008; pointer-events:none; z-index:1; }
+  .petals .row.miss { opacity:.2; }
+  .petals.blooming #rows { filter:brightness(.45) blur(2px); }
+
+  #fan { position:fixed; z-index:5; width:0; height:0; }
+  /* the app's copy sits on its real icon and lets the pointer through, so clicking the icon still pins the fan */
+  .core { position:absolute; left:-96px; top:-96px; width:192px; height:192px; pointer-events:none; }
+  .core span { position:absolute; left:calc(96px - var(--i) / 2); top:calc(96px - var(--i) / 2); width:var(--i); height:var(--i); display:grid; place-items:center; border-radius:calc(var(--i) * .27); font-weight:700; font-size:calc(var(--i) * .43); background:linear-gradient(160deg,hsl(var(--h) 72% 62%),hsl(var(--h) 66% 42%)); }
+  .core b { position:absolute; left:30px; right:30px; top:calc(104px + var(--i) / 2); text-align:center; font-size:clamp(13px,1.9vh,17px); font-weight:500; text-shadow:0 1px 4px #000; }
+  .hand { position:absolute; left:0; top:0; width:0; height:0; }
+  .petal { position:absolute; width:122px; height:156px; margin:-78px 0 0 -61px; rotate:var(--tilt,0deg); transition:rotate .12s, translate .12s, scale .12s; animation:bloom .28s cubic-bezier(.2,.9,.3,1.25) backwards; }
+  .petal:not(.gap):hover, .petal:focus-within, .petal.hit, .petal.typed { z-index:9 !important; rotate:0deg; translate:0 -12px; scale:1.07; }
+  .petal:not(.gap):hover::after { content:''; position:absolute; left:0; right:0; top:100%; height:16px; } /* keeps the lifted card under a pointer at its bottom edge */
+  .petal > .card { display:flex; flex-direction:column; gap:6px; width:100%; height:100%; padding:30px 7px 7px; text-align:left; border-radius:12px; background:#303030; border:1px solid hsl(var(--h) 80% 72% / .7); box-shadow:0 10px 26px #000a; }
+  .petal > .card:hover, .petal > .card:focus-visible, .petal.hit > .card, .petal.typed > .card { background:var(--pick); }
+  .card .name { flex:0 0 32px; padding:0 2px; font-size:12.5px; font-weight:600; line-height:16px; white-space:normal; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+  .card .shot { flex:1; min-height:0; height:auto; border-radius:6px; box-shadow:none; }
+  .card:hover .shot, .card:focus-visible .shot { transform:none; }
+  .petal.gap { display:grid; place-items:center; border:1px dashed #ffffff66; border-radius:12px; background:#1c1c1ce6; color:var(--soft); font-size:12px; }
+  .petal kbd { left:-6px; top:-8px; }
+  .petal:hover .close, .petal:focus-within .close { opacity:1; }
+  .petal.miss { opacity:.3; }
+  /* while a number is half typed: typed = what Return opens, maybe = what a second digit can reach */
+  .petal.dim { filter:brightness(.45); } /* not opacity: see-through cards smear the titles behind them */
+  .petal.maybe > .card { outline:3px solid #8fadff; outline-offset:-3px; }
+  #fan.solo .petal { width:200px; height:180px; margin:-90px 0 0 -100px; }
+  #fan.solo .card .name { flex-basis:18px; -webkit-line-clamp:1; }
+  /* 8 or more places: a still grid. Columns depend only on screen width and the top edge is fixed, so a new window never moves a card */
+  .wall { position:fixed; left:50%; translate:-50% 0; top:max(12px, calc(50dvh - 300px)); max-height:calc(100dvh - 24px - max(0px, calc(50dvh - 312px))); overflow-y:auto; padding:0 18px 18px; border-radius:20px; background:#1d1d1df2; border:1px solid hsl(var(--h) 80% 72% / .6); box-shadow:0 30px 80px #000c; animation:in .18s ease-out; }
+  .wall h2 { position:sticky; top:0; z-index:12; padding:13px 0 12px; font-size:16px; background:#1d1d1d; }
+  .wall h2 span { margin-left:10px; color:var(--soft); font-size:13px; font-weight:400; }
+  .cells { display:grid; grid-template-columns:repeat(var(--cols),200px); grid-auto-rows:166px; gap:16px 14px; padding-top:6px; }
+  .wall .petal { position:relative; width:auto; height:auto; margin:0; animation:none; }
+  /* a full lift would slide the first row's numbers under the sticky heading */
+  .wall .petal:not(.gap):hover, .wall .petal:focus-within, .wall .petal.hit, .wall .petal.typed { translate:none; scale:1.03; }
+  .wall .card .name { flex-basis:17px; -webkit-line-clamp:1; }
+  /* sample statuses, along the bottom so they never cover the number or the close button */
+  .status { position:absolute; right:12px; bottom:12px; max-width:calc(100% - 24px); padding:1px 7px; border-radius:6px; background:#2b2b2b; border:1px solid #ffffff40; color:#fff; font-size:11px; font-weight:600; line-height:16px; white-space:nowrap; pointer-events:none; }
+  .status.ok { background:#14532d; border-color:#4ade80; }
+  .status.err { background:#7f1d1d; border-color:#fca5a5; }
+  .seat .status { right:5px; bottom:33px; }
+  /* lets the pointer through, so the card underneath stays hovered while Space is held */
+  #look { position:fixed; inset:0; z-index:20; display:grid; place-items:center; background:#000a; pointer-events:none; }
+  #look div { width:min(760px, 92vw); }
+  #look .shot { height:min(480px, 62dvh); box-shadow:0 30px 80px #000c; }
+  #look p { padding-top:14px; text-align:center; font-size:17px; font-weight:600; }
+  @keyframes bloom { from { opacity:0; transform:translate(var(--bx),var(--by)) scale(.2); } }
+
+  /* tiny drawings of window contents */
+  .shot i { display:block; height:15px; background:#dde4f1; background-image:radial-gradient(circle at 9px 50%,#ff5f57 3px,#0000 3.5px),radial-gradient(circle at 19px 50%,#febc2e 3px,#0000 3.5px),radial-gradient(circle at 29px 50%,#28c840 3px,#0000 3.5px); }
+  .shot b { display:block; height:calc(100% - 15px); }
+  .mail b { background:linear-gradient(90deg,#e6ecf8 30%,#0000 30%), repeating-linear-gradient(#0000 0 11px,#aebbd4 11px 15px,#0000 15px 22px) 60px 0/110px 100% no-repeat; }
+  .doc b { margin:0 38px; background:repeating-linear-gradient(#0000 0 9px,#9aa7c0 9px 12px) 0 8px/100% 84% no-repeat; }
+  .video b { background:linear-gradient(135deg,#0000 0),conic-gradient(from 240deg at 56% 50%,#fff 60deg,#0000 0) center/34px 34px no-repeat,#2b2f3a; }
+  .code b { background:repeating-linear-gradient(#0000 0 8px,#1d2333 8px 13px),linear-gradient(90deg,#1d2333 14px,#7cc4ff 14px 60px,#1d2333 60px 68px,#e5a1ff 68px 124px,#1d2333 124px); }
+  .files b { background:linear-gradient(90deg,#e1e7f3 28%,#0000 28%),radial-gradient(#4da3ee 11px,#0000 12px) 62px 8px/44px 40px; }
+  .term b { background:linear-gradient(#7ee2a0,#7ee2a0) 10px 10px/80px 4px no-repeat,linear-gradient(#d6dcea,#d6dcea) 10px 22px/130px 4px no-repeat,linear-gradient(#d6dcea,#d6dcea) 10px 34px/56px 4px no-repeat,#10141f; }
+
+  #front { width:min(720px,100%); animation:in .22s ease-out; }
+  #front .shot { height:min(420px,55dvh); box-shadow:0 30px 70px #00000080; }
+  #front h2 { font-size:18px; margin:18px 0 12px; }
+  #front .btn { background:var(--glass); font-size:15px; }
+
+  @keyframes in { from { opacity:0; transform:scale(1.02); } }
+  @media (max-width:560px) { header,footer { padding-inline:14px; } #rows { padding:4px 8px; }
+    .row { grid-template-columns:36px minmax(0,1fr); grid-template-rows:none; } .app { display:flex; gap:14px; align-items:center; } .seats { grid-column:1 / -1; grid-row:auto; } }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+
+<main id="grid" class="petals">
+  <header>
+    <div><h1>Every window keeps its seat</h1><p>Close one or open one. The others stay where they are.</p></div>
+    <input id="find" type="search" placeholder="Press / to search windows" aria-label="Search windows by app or title" autocomplete="off" spellcheck="false">
+    <div><button class="btn" id="undo" disabled>Undo close</button> <button class="btn" id="view">Show large previews</button> <button class="btn" id="reset">Reset demo</button> <button class="btn" id="hide">Hide grid</button></div>
+  </header>
+  <div id="area">
+    <div id="rows"></div>
+  </div>
+  <footer aria-live="polite"></footer>
+</main>
+
+<div id="fan" hidden></div>
+<div id="look" hidden aria-live="polite"><div><span class="shot" aria-hidden="true"><i></i><b></b></span><p></p></div></div>
+
+<section id="desk" hidden>
+  <div id="front">
+    <div class="shot" aria-hidden="true"><i></i><b></b></div>
+    <h2 aria-live="polite"></h2>
+    <button class="btn" id="show">Show window grid</button>
+  </div>
+</section>
+
+<script>
+// Rules: a closed window leaves its seat empty; a new one takes the app's first empty seat, else the end.
+// Numbers stay until the window closes. num is unique overall (large view), n within its app (petals view). num is 1-9; n has no limit.
+function openWindow(rows, app, title, look, status) {
+  const row = rows.find(r => r.app === app);
+  const next = free(rows.flatMap(r => r.seats), 'num'), num = next > 9 ? null : next, n = free(row.seats, 'n');
+  const gap = row.seats.indexOf(null);
+  row.seats[gap < 0 ? row.seats.length : gap] = { title, look, num, n, status };
+}
+function free(list, key) { let n = 1; while (list.some(w => w && w[key] === n)) n++; return n; }
+function closeWindow(rows, a, s) { const w = rows[a].seats[s]; rows[a].seats[s] = null; return { a, s, w }; }
+// back into its own seat with its own numbers; whatever a newer window has taken since is replaced
+function restoreWindow(rows, { a, s, w }) {
+  const seats = rows[a].seats, gap = seats.indexOf(null), at = !seats[s] ? s : gap < 0 ? seats.length : gap;
+  const all = rows.flatMap(r => r.seats);
+  const n = seats.some(x => x && x.n === w.n) ? free(seats, 'n') : w.n;
+  let num = w.num;
+  if (num && all.some(x => x && x.num === num)) { num = free(all, 'num'); if (num > 9) num = null; }
+  seats[at] = { ...w, n, num };
+  return at;
+}
+
+(function selfCheck() {
+  const t = [{ app:'A', seats:[] }, { app:'B', seats:[] }];
+  ['x','y','z'].forEach(n => openWindow(t, 'A', n));
+  openWindow(t, 'B', 'q');
+  closeWindow(t, 0, 1);
+  console.assert(t[0].seats[1] === null && t[0].seats[2].num === 3 && t[1].seats[0].num === 4, 'closing must not move or renumber');
+  openWindow(t, 'A', 'new');
+  console.assert(t[0].seats[1].title === 'new' && t[0].seats[1].num === 2, 'gap and free number are reused');
+  console.assert(t[0].seats[1].n === 2 && t[1].seats[0].n === 1, 'each app counts its own windows');
+  for (let i = 0; i < 6; i++) openWindow(t, 'B', 'more');
+  for (let i = 0; i < 4; i++) openWindow(t, 'B', 'more');
+  console.assert(t[1].seats.at(-1).num === null && t[1].seats.at(-1).n === 11, 'overall numbers stop at 9, app numbers continue');
+  const gone = closeWindow(t, 0, 1);
+  console.assert(restoreWindow(t, gone) === 1 && t[0].seats[1].title === 'new' && t[0].seats[1].n === 2 && t[0].seats[1].num === 2, 'undo returns the same seat and numbers');
+  const old = closeWindow(t, 0, 1);
+  openWindow(t, 'A', 'taker');
+  const at = restoreWindow(t, old);
+  console.assert(at === 3 && t[0].seats[1].title === 'taker' && t[0].seats[3].n === 4 && new Set(t.flatMap(r => r.seats).map(w => w.num).filter(Boolean)).size === t.flatMap(r => r.seats).filter(w => w.num).length, 'a taken seat is not overwritten and numbers stay unique');
+})();
+
+// every typed word must appear in the app name or window title
+const matches = (query, text) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
+console.assert(matches(' chrome INV ', 'Chrome Invoice, November') && !matches('chrome git', 'Chrome Invoice') && matches('', 'x'), 'search matching');
+
+const SAMPLE = [
+  ['Chrome',  [['Work email','mail',['3 unread','']], ['Invoice, November','doc'], ['YouTube','video',['Paused','']]]],
+  ['VS Code', [['website','code'], ['api','code']]],
+  ['Finder',  [['Downloads','files']]],
+  ['Terminal',[['dev server','term',['Running','ok']], ['git','term'], ['logs','term'], ['ssh staging','term'], ['database','term'], ['scratch','term'], ['tests','term',['1 failed','err']], ['build','term',['OK 38s','ok']], ['redis','term'], ['docker','term'], ['api logs','term'], ['worker','term'], ['tunnel','term'], ['backup','term',['74%','']]]],
+  ['Safari',  [['Flight booking','doc'], ['Recipes','doc']]],
+  ['Mail',    [['Inbox','mail',['3 unread','']], ['Draft: rent','doc']]],
+  ['Slack',   [['Design team','mail',['2 unread','']]]],
+  ['Notes',   [['Shopping list','doc'], ['Meeting notes','doc']]],
+  ['Calendar',[['December','files']]],
+  ['Messages',[['Family','mail',['1 unread','']]]],
+  ['Figma',   [['Homepage mockup','files'], ['Icons','files']]],
+  ['Xcode',   [['WindowGrid','code']]],
+  ['Preview', [['Invoice.pdf','doc'], ['Passport scan','doc'], ['Floor plan','files']]],
+  ['Music',   [['Focus playlist','video',['Playing','ok']]]],
+  ['Photos',  [['Library','files']]],
+  ['Zoom',    [['Weekly sync','video',['Live 14m','']]]],
+  ['Word',    [['Cover letter','doc']]],
+  ['Excel',   [['Budget 2027','files'], ['Hours','files']]],
+  ['Notion',  [['Roadmap','doc']]],
+  ['Settings',[['Desktop & Dock','files']]],
+];
+
+const $ = s => document.querySelector(s);
+let rows, made, undone = [], pending = null, hit = 0;
+
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+
+const badge = w => w.status ? [el('span', { className:`status ${w.status[1]}`, textContent:w.status[0] })] : [];
+const label = (app, w) => `${app}: ${w.title}${w.status ? `, ${w.status[0]}` : ''}`;
+
+const query = () => $('#find').value.trim();
+const found = () => query() ? [...document.querySelectorAll('.pick')].filter(p => matches(query(), p.dataset.text)) : [];
+
+// dims instead of filtering, so no window leaves its seat
+function search() {
+  const list = found();
+  hit = Math.max(0, Math.min(hit, list.length - 1));
+  document.querySelectorAll('.seat').forEach(seat => {
+    const pick = seat.querySelector('.pick');
+    seat.classList.toggle('miss', !!query() && !list.includes(pick));
+    seat.classList.toggle('hit', !!pick && pick === list[hit]);
+  });
+  document.querySelectorAll('.row').forEach(row => row.classList.toggle('miss', !!query() && !list.some(p => row.contains(p))));
+  if (petals()) {
+    const a = list[hit] ? [...document.querySelectorAll('.row')].findIndex(r => r.contains(list[hit])) : -1;
+    if (a >= 0) showFan(a); else if (query()) hideFan();
+  }
+  if (list[hit]) {
+    list[hit].scrollIntoView({ block:'nearest', inline:'nearest' });
+    $('.wall .petal.hit')?.scrollIntoView({ block:'nearest' });
+  }
+  hint();
+}
+
+function clearSearch() { $('#find').value = ''; hit = 0; search(); if (pending === null) hideFan(); }
+
+function hint() {
+  const n = found().length;
+  $('footer').textContent = query()
+    ? (n ? `Match ${hit + 1} of ${n}. Return opens it, up and down arrows change match, Esc clears.` : `No windows match “${query()}”. Press Esc to clear.`)
+    : pending !== null ? `${rows[pending].app}: press a window number, or Esc to cancel.`
+    : (petals() ? 'Hover an app icon to see its windows. Letter keys work in grid order: A is the first app.' : 'Press 1–9 to switch.')
+      + ' Hold Space for a large preview. Press / to search, ⌘Z to undo a close, Esc to hide. Sample windows and statuses only.';
+}
+
+let fanTimer, fanApp = null;
+const petals = () => $('#grid').classList.contains('petals');
+
+// Up to 7 places are held like a hand: window 1 on the left, evenly spaced, ends dipping and tilting outward.
+// From 8 places up, a still grid. Empty seats count, so closing never switches the layout.
+const ROW = 7;
+const CARD = { w:122, h:156 }, SOLO = { w:200, h:180 };
+const isWall = seats => seats > ROW;
+const wallColumns = width => Math.max(1, Math.min(5, Math.floor((width - 50) / 214)));
+function fanSpot(i, seats) {
+  const k = i - (seats - 1) / 2;
+  return { x:k * 118, y:k * k * 4.5, tilt:k * 3 };
+}
+console.assert(!isWall(7) && isWall(8) && wallColumns(1440) === 5 && wallColumns(600) === 2 && wallColumns(320) === 1, 'fan up to 7, grid from 8');
+console.assert(fanSpot(0, 1).x === 0 && fanSpot(0, 2).x === -fanSpot(1, 2).x && fanSpot(0, 5).x < fanSpot(1, 5).x && fanSpot(0, 5).tilt === -fanSpot(4, 5).tilt && fanSpot(2, 5).y < fanSpot(0, 5).y, 'an even hand, numbered left to right');
+
+// The app stays on its icon. The cards go above it, else below, else wherever they fit; sideways they slide to stay on screen.
+function placeHand(at, spots, size, iconSize) {
+  const cx = at.left + at.width / 2, cy = at.top + at.height / 2, pad = 14;
+  const minX = Math.min(...spots.map(p => p.x)) - size.w / 2 - pad, maxX = Math.max(...spots.map(p => p.x)) + size.w / 2 + pad;
+  const minY = Math.min(...spots.map(p => p.y)) - size.h / 2 - 20, maxY = Math.max(...spots.map(p => p.y)) + size.h / 2 + 8;
+  const scale = Math.min(1, innerWidth / (maxX - minX), innerHeight / (maxY - minY));
+  const within = (v, low, high) => Math.max(low, Math.min(v, high));
+  const ox = within(cx, -minX * scale, innerWidth - maxX * scale) - cx;
+  const over = spots.filter(p => Math.abs(ox + p.x * scale) < (size.w * scale + iconSize) / 2);
+  const lowest = over.length ? Math.max(...over.map(p => p.y)) : 0;
+  const above = -(iconSize / 2 + 14) - (lowest + size.h / 2) * scale;
+  const below = iconSize / 2 + 32 - minY * scale - 14;
+  const fitsAbove = cy + above + minY * scale >= 0, fitsBelow = cy + below + maxY * scale <= innerHeight;
+  const wanted = fitsAbove || (!fitsBelow && cy > innerHeight / 2) ? above : below;
+  const oy = within(cy + wanted, -minY * scale, innerHeight - maxY * scale) - cy;
+  return { cx, cy, ox, oy, scale };
+}
+
+function showFan(a) {
+  clearTimeout(fanTimer);
+  if (!petals() || $('#grid').hidden) return hideFan();
+  const row = rows[a], tile = document.querySelectorAll('.row')[a], at = tile.querySelector('.icon').getBoundingClientRect();
+  const seats = row.seats.length, wall = isWall(seats), solo = seats === 1;
+  const scrolled = fanApp === a && !$('#fan').hidden ? $('.wall')?.scrollTop : 0;
+  const spots = wall ? [] : [...Array(seats).keys()].map(i => fanSpot(i, seats));
+  const hand = wall ? null : placeHand(at, spots, solo ? SOLO : CARD, tile.querySelector('.icon').offsetWidth);
+  const put = (e, i) => {
+    if (wall) return e;
+    const { x, y, tilt } = spots[i];
+    e.style.left = `${x}px`; e.style.top = `${y}px`;
+    e.style.setProperty('--tilt', `${tilt}deg`);
+    e.style.setProperty('--bx', `${-(hand.ox + x)}px`); e.style.setProperty('--by', `${-(hand.oy + y)}px`);
+    e.style.zIndex = 2;
+    e.style.animationDelay = `${i * 22}ms`;
+    return e;
+  };
+  const matched = found(), tilePicks = [...tile.querySelectorAll('.pick')];
+  let n = 0;
+  const stateOf = pick => !query() ? '' : matched[hit] === pick ? ' hit' : matched.includes(pick) ? '' : ' miss';
+  const closer = (w, s) => {
+    const close = el('button', { className:'close', textContent:'×', onclick:() => {
+      shut(a, s);
+      render();
+      setPending(a); // the rebuild removes the button under the pointer, so pin or the fan closes
+    }});
+    close.setAttribute('aria-label', `Close ${w.title} petal`);
+    return close;
+  };
+  const openButton = (w, props, ...kids) => {
+    const button = el('button', { title:w.title, onclick:() => switchTo(row.app, w), ...props }, ...kids);
+    button.setAttribute('aria-label', label(row.app, w));
+    button.win = { app:row.app, w };
+    return button;
+  };
+  const parts = row.seats.map((w, s) => {
+    if (!w) return put(el('div', { className:'petal gap', textContent:'Empty' }), s);
+    const pick = tilePicks[n++];
+    const card = openButton(w, { className:'card' },
+      el('span', { className:'name', textContent:solo ? `${row.app}: ${w.title}` : w.title }),
+      el('span', { className:`shot ${w.look}`, ariaHidden:'true' }, el('i'), el('b')), ...badge(w));
+    const petal = el('div', { className:`petal${stateOf(pick)}` }, card, el('kbd', { textContent:w.n }), closer(w, s));
+    petal.dataset.nums = w.n;
+    return put(petal, s);
+  });
+
+  $('#fan').style.setProperty('--h', `${(a * 47 + 205) % 360}`);
+  $('#fan').classList.toggle('solo', solo);
+  if (wall) {
+    $('#fan').style.left = $('#fan').style.top = '0px';
+    const cells = el('div', { className:'cells' }, ...parts);
+    cells.style.setProperty('--cols', wallColumns(innerWidth));
+    const count = row.seats.filter(Boolean).length;
+    // shortcut: past 3 rows on a 900px-high screen the grid scrolls; add paging or filtering if that is common
+    $('#fan').replaceChildren(el('div', { className:'wall' }, el('h2', { textContent:row.app }, el('span', { textContent:`${count} ${count === 1 ? 'window' : 'windows'}` })), cells));
+  } else {
+    $('#fan').style.left = `${hand.cx}px`;
+    $('#fan').style.top = `${hand.cy}px`;
+    const core = el('div', { className:'core' }, el('span', { textContent:row.app[0] }), el('b', { textContent:row.app }));
+    const cards = el('div', { className:'hand' }, ...parts);
+    cards.style.translate = `${hand.ox}px ${hand.oy}px`;
+    cards.style.scale = hand.scale;
+    $('#fan').replaceChildren(core, cards);
+  }
+  $('#fan').hidden = false;
+  fanApp = a;
+  if (scrolled) $('.wall').scrollTop = scrolled;
+  $('#grid').classList.add('blooming');
+  markTyped(); // hovering the same icon rebuilds the fan mid-number
+}
+
+function hideFan() { clearTimeout(fanTimer); stopLook(); $('#fan').hidden = true; $('#grid').classList.remove('blooming'); }
+
+// short delay so the pointer can travel from the icon onto a petal
+function leaveFan() {
+  clearTimeout(fanTimer);
+  fanTimer = setTimeout(() => pending === null ? hideFan() : fanApp !== pending && showFan(pending), 500);
+}
+
+// "1" may be the start of "12", so wait only when the app has a longer number
+const longer = (digits, nums) => nums.some(n => String(n) !== digits && String(n).startsWith(digits));
+console.assert(longer('1', [1, 12]) && !longer('2', [1, 2, 12]) && !longer('12', [1, 12]) && !longer('1', [1, 2, 9]), 'wait only for a possible second digit');
+let typed = '', typedTimer;
+function markTyped() {
+  document.querySelectorAll('#fan [data-nums]').forEach(e => {
+    const exact = !!typed && e.dataset.nums === typed;
+    const maybe = !!typed && !exact && e.dataset.nums.startsWith(typed);
+    e.classList.toggle('typed', exact);
+    e.classList.toggle('maybe', maybe);
+    e.classList.toggle('dim', !!typed && !exact && !maybe);
+  });
+}
+function cancelTyped() { clearTimeout(typedTimer); typed = ''; markTyped(); }
+function openTyped() {
+  const key = `${pending}-${typed}`;
+  cancelTyped();
+  hint();
+  $(`.pick[data-key="${key}"]`)?.click();
+}
+function typeNumber(digit) {
+  clearTimeout(typedTimer);
+  typed += digit;
+  const nums = rows[pending].seats.filter(Boolean).map(w => w.n);
+  if (!longer(typed, nums)) return openTyped();
+  markTyped();
+  $('.wall .petal.typed, .wall .petal.maybe')?.scrollIntoView({ block:'nearest' });
+  $('footer').textContent = `${rows[pending].app}: ${typed}… type the next digit` + (nums.includes(+typed) ? `, or press Return for window ${typed}.` : '.');
+  typedTimer = setTimeout(openTyped, 1200);
+}
+
+function setPending(a) {
+  cancelTyped();
+  pending = a;
+  document.querySelectorAll('.row').forEach((r, i) => r.classList.toggle('pending', i === a));
+  if (a !== null) { document.querySelectorAll('.row')[a].scrollIntoView({ block:'nearest' }); showFan(a); }
+  else hideFan();
+  hint();
+}
+
+// Hold Space to see the pointed-at window (else the focused one) large; letting go closes it.
+const lookTarget = () => (document.querySelector('#fan .card:hover, #rows .pick:hover') || document.activeElement)?.win;
+function startLook({ app, w }) {
+  $('#look .shot').className = `shot ${w.look}`;
+  $('#look p').textContent = label(app, w);
+  $('#look').hidden = false;
+}
+function stopLook() { $('#look').hidden = true; }
+
+function shut(a, s) {
+  undone.push(closeWindow(rows, a, s));
+  $('#undo').disabled = false;
+}
+function undo() {
+  const last = undone.pop();
+  if (!last) return;
+  $('#undo').disabled = !undone.length;
+  const open = pending;
+  const at = restoreWindow(rows, last);
+  render();
+  if (open !== null) setPending(last.a);
+  $('footer').textContent = `${rows[last.a].app}: “${last.w.title}” is back${at === last.s ? ' in its seat.' : ', in another seat because a newer window took its old one.'}`;
+}
+
+function render(focusId) {
+  const scrolls = [...document.querySelectorAll('.seats')].map(e => e.scrollLeft);
+  $('#rows').replaceChildren(...rows.map((row, a) => {
+    const add = el('button', { id:`add-${a}`, textContent:petals() ? '+' : 'New window', onclick:() => {
+      openWindow(rows, row.app, `New window ${++made}`, SAMPLE[a][1][0][1]);
+      const pinned = pending;
+      render(`add-${a}`);
+      if (petals()) pinned === a ? setPending(a) : showFan(a);
+    }});
+    add.setAttribute('aria-label', `New ${row.app} window`);
+    const seats = row.seats.map((w, s) => {
+      if (!w) return el('div', { className:'seat empty', textContent:'Empty seat' });
+      const shot = el('span', { className:`shot ${w.look}`, ariaHidden:'true' }, el('i'), el('b'));
+      const pick = el('button', { className:'pick', title:w.title, onclick:() => switchTo(row.app, w) }, shot, el('span', { className:'name', textContent:w.title }));
+      pick.dataset.num = w.num || '';
+      pick.dataset.text = `${row.app} ${w.title} ${w.status ? w.status[0] : ''}`;
+      pick.dataset.key = w.n ? `${a}-${w.n}` : '';
+      pick.win = { app:row.app, w };
+      pick.setAttribute('aria-label', label(row.app, w));
+      const key = petals() ? w.n : w.num;
+      const close = el('button', { className:'close', textContent:'×', onclick:() => { shut(a, s); render(`add-${a}`); } });
+      close.setAttribute('aria-label', `Close ${w.title}`);
+      return el('div', { className:'seat' }, pick, ...badge(w), ...(key ? [el('kbd', { textContent:key })] : []), close);
+    });
+    const section = el('section', { className:'row' },
+      // shortcut: letters A-Z cover 26 apps; add search or two-letter keys past that
+      el('span', { className:'count', ariaHidden:'true', textContent:row.seats.filter(Boolean).length }),
+      el('button', { className:'icon', textContent:row.app[0], tabIndex:petals() ? 0 : -1, ariaLabel:`${row.app}, windows: ${row.seats.filter(Boolean).length}`, ariaHidden:petals() ? 'false' : 'true', style:`--h:${(a * 47 + 205) % 360}`, onclick:() => { if (petals()) setPending(a); } }),
+      el('div', { className:'app' }, el('h2', { textContent:row.app }), add),
+      el('div', { className:'seats' }, ...seats));
+    section.querySelector('.icon').onpointerenter = e => {
+      if (!petals() || e.pointerType !== 'mouse') return;
+      clearTimeout(fanTimer);
+      // cards bloom out from under the pointer, so the icon gets entered again; rebuilding then would replay the bloom forever
+      if (!$('#fan').hidden && fanApp === a) return;
+      fanTimer = setTimeout(() => { if (pending !== null && pending !== a) setPending(null); showFan(a); }, $('#fan').hidden ? 100 : 350); // a far petal can be reached across other icons, so switching needs a pause
+    };
+    section.querySelector('.icon').onpointerleave = leaveFan;
+    return section;
+  }));
+  document.querySelectorAll('.seats').forEach((e, i) => e.scrollLeft = scrolls[i] || 0);
+  if (focusId) document.getElementById(focusId).focus({ preventScroll:true });
+  setPending(null);
+  search();
+}
+
+function showGrid(on) {
+  stopLook();
+  setPending(null);
+  $('#find').value = '';
+  $('#grid').hidden = !on;
+  $('#desk').hidden = on;
+  if (!on) $('#show').focus();
+  else { search(); (petals() ? $('#find').nextElementSibling.firstElementChild : $('.pick') || $('#hide')).focus({ preventScroll:true }); }
+}
+
+function switchTo(app, w) {
+  $('#front .shot').className = `shot ${w.look}`;
+  $('#front h2').textContent = `${app}: ${w.title}`;
+  showGrid(false);
+}
+
+function reset() {
+  made = 0;
+  undone = [];
+  $('#undo').disabled = true;
+  rows = SAMPLE.map(([app]) => ({ app, seats:[] }));
+  SAMPLE.forEach(([app, wins]) => wins.forEach(([title, look, status]) => openWindow(rows, app, title, look, status)));
+  render();
+}
+
+$('#fan').onpointerenter = () => clearTimeout(fanTimer);
+$('#fan').onpointerleave = leaveFan;
+$('#area').onclick = e => { if (petals() && !e.target.closest('button')) setPending(null); };
+$('#rows').onscroll = () => pending === null ? hideFan() : showFan(pending);
+// offsetWidth ignores the hover and opening animations; both widths are 0 while the grid is hidden
+const checkIconsFit = () => console.assert(!petals() || [...document.querySelectorAll('.icon')].every(i => i.offsetWidth <= i.closest('.row').offsetWidth), 'app icons must fit their columns');
+addEventListener('resize', () => { setPending(null); checkIconsFit(); });
+$('#reset').onclick = () => { $('#find').value = ''; reset(); };
+$('#find').oninput = () => { hit = 0; setPending(null); search(); if (!query()) hideFan(); };
+$('#find').onkeydown = e => {
+  if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+  e.stopPropagation(); // typing must not trigger the grid's letter and number keys
+  if (e.key === 'Enter') { e.preventDefault(); found()[hit]?.click(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const n = found().length;
+    if (n) { hit = (hit + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; search(); }
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    clearSearch();
+    $('.pick')?.focus({ preventScroll:true });
+  }
+};
+$('#view').onclick = () => {
+  const large = petals();
+  hideFan();
+  $('#grid').className = large ? 'large' : 'petals';
+  $('#view').textContent = large ? 'Show app icons' : 'Show large previews';
+  render();
+};
+$('#undo').onclick = undo;
+$('#hide').onclick = () => showGrid(false);
+$('#show').onclick = () => showGrid(true);
+
+addEventListener('keydown', e => {
+  if (e.altKey && e.code === 'Space') { e.preventDefault(); return showGrid($('#grid').hidden); }
+  if ($('#grid').hidden) return;
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && e.target !== $('#find')) { e.preventDefault(); return undo(); } // the search box keeps its own text undo
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space' && e.target !== $('#find')) {
+    const target = lookTarget();
+    if (!$('#look').hidden) return e.preventDefault();
+    if (target) { e.preventDefault(); looking = true; if (!e.repeat) startLook(target); return; }
+  }
+  if (e.key === 'Enter' && typed) { e.preventDefault(); return openTyped(); } // preventDefault: a focused button must not also fire
+  if (e.key === '/') { e.preventDefault(); setPending(null); return $('#find').focus(); }
+  if (e.key === 'Escape' && pending === null && !$('#fan').hidden) return hideFan();
+  if (e.key === 'Escape' && query()) return clearSearch();
+  if (e.key === 'Escape') return pending !== null ? setPending(null) : showGrid(false);
+  const app = e.key.length === 1 ? e.key.toLowerCase().charCodeAt(0) - 97 : -1;
+  if (petals() && app >= 0 && app < rows.length) return setPending(app);
+  if (/^[0-9]$/.test(e.key)) {
+    if (!petals()) return $(`.pick[data-num="${e.key}"]`)?.click();
+    return pending === null || e.repeat ? undefined : typeNumber(e.key);
+  }
+  if (!e.key.startsWith('Arrow')) return;
+  if (petals()) {
+    // arrows walk the 5-wide icon grid; Return opens that app's petals
+    const icons = [...document.querySelectorAll('.icon')], from = icons.indexOf(document.activeElement);
+    const to = from < 0 ? 0 : from + ({ ArrowLeft:-1, ArrowRight:1, ArrowUp:-5, ArrowDown:5 })[e.key];
+    e.preventDefault();
+    setPending(null);
+    return icons[Math.max(0, Math.min(to, icons.length - 1))].focus();
+  }
+  const lines = [...document.querySelectorAll('.seats')].map(r => [...r.querySelectorAll('.pick')]).filter(l => l.length);
+  if (!lines.length) return;
+  e.preventDefault();
+  setPending(null);
+  let y = lines.findIndex(l => l.includes(document.activeElement));
+  if (y < 0) return lines[0][0].focus();
+  let x = lines[y].indexOf(document.activeElement);
+  if (e.key === 'ArrowLeft') x--;
+  if (e.key === 'ArrowRight') x++;
+  if (e.key === 'ArrowUp') y--;
+  if (e.key === 'ArrowDown') y++;
+  const line = lines[Math.max(0, Math.min(y, lines.length - 1))];
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    // go by position on screen, since empty seats make list indexes drift
+    const left = n => n.getBoundingClientRect().left, from = left(document.activeElement);
+    return line.reduce((best, n) => Math.abs(left(n) - from) < Math.abs(left(best) - from) ? n : best).focus();
+  }
+  line[Math.max(0, Math.min(x, line.length - 1))].focus();
+});
+
+// releasing Space would otherwise click the focused window and switch to it
+let looking = false;
+addEventListener('keyup', e => { if (e.code === 'Space' && looking) { e.preventDefault(); looking = false; stopLook(); } });
+addEventListener('blur', () => { looking = false; stopLook(); });
+reset();
+checkIconsFit();
+</script>
+</body>
+</html>
