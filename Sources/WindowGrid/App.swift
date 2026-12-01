@@ -2,56 +2,39 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+/// A borderless panel refuses the keyboard unless told otherwise.
+final class GridPanel: NSPanel {
+    var onKey: ((UInt16) -> Bool)?
+    override var canBecomeKey: Bool { true }
 
-struct WindowList: View {
-    let trusted: Bool
-    let apps: [AppWindows]
-    let pick: (Window, NSRunningApplication) -> Void
-
-    var body: some View {
-        if !trusted {
-            VStack(spacing: 12) {
-                Text("WindowGrid needs Accessibility access to list and switch windows.")
-                Text("If it already looks switched on, remove it from the list and add it again. This happens after a rebuild.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Button("Open Accessibility settings") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                }
-            }
-            .multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            List(apps) { entry in
-                Section("\(entry.name): \(counted(entry.windows.count, "window"))" + (entry.extra > 0 ? ", \(counted(entry.extra, "other record")) not reachable" : "")) {
-                    ForEach(entry.windows) { window in
-                        Button { pick(window, entry.app) } label: {
-                            Text(window.title + (window.minimized ? " (minimised)" : "") + (window.here ? "" : " (saved from another desktop)"))
-                                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
+    // taken here because the SwiftUI scroll views would otherwise use the arrow keys
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+           onKey?(event.keyCode) == true { return }
+        super.sendEvent(event)
     }
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var hotKey: EventHotKeyRef?
-    private lazy var panel: NSPanel = {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 620),
-                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    private lazy var panel: GridPanel = {
+        let panel = GridPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.title = "WindowGrid"
-        panel.level = .floating
+        // above the Dock and the menu bar
+        panel.level = .statusBar
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = true
         panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.appearance = NSAppearance(named: .darkAqua)
         return panel
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let registered = registerHotKey()
+        let swipes = watchSwipes { [weak self] in MainActor.assumeIsolated { self?.swiped() } }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "▦"
         statusItem.button?.setAccessibilityLabel("WindowGrid")
@@ -62,11 +45,16 @@ struct WindowList: View {
         statusItem.menu = menu
         // asks macOS to show its own permission prompt; only the user can grant it
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
-        log("launch: hotkey \(registered), accessibility \(trusted)")
+        // for the pictures on the cards; macOS prompts only the first time, and cards work without it
+        let pictures = CGRequestScreenCaptureAccess()
+        log("launch: hotkey \(registered), swipe \(swipes), accessibility \(trusted), screen recording \(pictures)")
         // remember windows while their desktop is showing; macOS stops listing them once you leave
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            log("app lost front, grid hides if open")
+        }
         desktopChanged()
     }
 
@@ -77,7 +65,15 @@ struct WindowList: View {
     }
 
     @objc private func scan() {
-        if AXIsProcessTrusted() { _ = listWindows() }
+        // opening the grid has just scanned, and scanning again would stall its animation
+        if panel.isVisible && NSApp.isActive { return }
+        guard AXIsProcessTrusted() else { return }
+        let apps = listWindows()
+        // picture the app being visited now, so its cards are ready the next time the grid opens
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let entry = apps.compactMap({ $0 }).first(where: { $0.id == front }) {
+            Task { await rememberPreviews(of: entry) }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -97,19 +93,35 @@ struct WindowList: View {
     }
 
     func toggle() {
-        if panel.isVisible && NSApp.isActive { panel.orderOut(nil) } else { show() }
+        if panel.isVisible && NSApp.isActive {
+            log("grid closed: shortcut")
+            panel.orderOut(nil)
+        } else { show() }
+    }
+
+    private func swiped() {
+        if panel.isVisible && NSApp.isActive { return }
+        show()
+        // a swipe is not an event macOS sends us, so check that it let us come to the front
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            log("swipe: app active \(NSApp.isActive), grid showing \(self?.panel.isVisible ?? false)")
+        }
     }
 
     @objc func show() {
         let trusted = AXIsProcessTrusted()
-        panel.contentView = NSHostingView(rootView: WindowList(trusted: trusted, apps: trusted ? listWindows() : []) { [weak self] window, app in
-            // switch while we are still the active app, so macOS lets us hand over focus
-            switchTo(window, of: app)
+        let model = GridModel(trusted: trusted, apps: trusted ? listWindows() : []) { [weak self] in
             self?.panel.orderOut(nil)
-        })
-        panel.center()
+        }
+        panel.onKey = { model.key($0) }
+        panel.contentView = NSHostingView(rootView: GridView(model: model))
+        let mouse = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
+            panel.setFrame(screen.frame, display: true)
+        }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        model.loadAllPreviews()
     }
 }
 

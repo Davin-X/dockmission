@@ -1,12 +1,8 @@
 #!/bin/sh
-# Builds WindowGrid.app in the repo folder. Uses Xcode from the SSD when it is mounted, else the current tools.
+# Builds WindowGrid.app in the repo folder.
 set -eu
 cd "$(dirname "$0")/.."
-if [ -z "${DEVELOPER_DIR:-}" ]; then
-  for x in /Volumes/Xcode/*/Xcode.app; do
-    [ -d "$x" ] && export DEVELOPER_DIR="$x/Contents/Developer"
-  done
-fi
+. scripts/xcode-env.sh
 swift build -c release
 bin="$(swift build -c release --show-bin-path)/WindowGrid"
 rm -rf WindowGrid.app
@@ -25,6 +21,11 @@ cat > WindowGrid.app/Contents/Info.plist <<'PLIST'
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-# shortcut: ad-hoc signature, so Accessibility must be re-granted after each rebuild; sign with a certificate to keep it.
-codesign --force --sign - WindowGrid.app
+# macOS ties the Accessibility grant to the signature: the same certificate each time should keep it.
+identity="WindowGrid Dev"
+if ! security find-identity -p codesigning | grep -q "\"$identity\""; then
+  identity="-"
+  echo "No \"WindowGrid Dev\" certificate (see README), so Accessibility must be granted again after this build."
+fi
+codesign --force --sign "$identity" WindowGrid.app
 echo "Built $PWD/WindowGrid.app"

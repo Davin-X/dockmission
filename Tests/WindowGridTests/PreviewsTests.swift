@@ -1,0 +1,23 @@
+import CoreGraphics
+import Testing
+@testable import WindowGrid
+
+@Test func aWindowIsMatchedOnlyWhenSure() {
+    let full = CGRect(x: 0, y: 33, width: 1470, height: 923)
+    let small = CGRect(x: 100, y: 100, width: 600, height: 400)
+    let all = [(frame: full, title: "A", onScreen: false), (frame: small, title: "B", onScreen: false),
+               (frame: full, title: "C", onScreen: false), (frame: full, title: "C", onScreen: true)]
+    func match(_ frame: CGRect, _ title: String, visible: Bool = false) -> Int? {
+        matchWindow(frame: frame, title: title, visible: visible, among: all)
+    }
+    // the place alone is enough when only one window is there
+    #expect(match(small.offsetBy(dx: 1, dy: 0), "renamed") == 1)
+    // windows in the same place are told apart by title, and not guessed at
+    #expect(match(full, "A") == 0)
+    #expect(match(full, "C") == nil)
+    #expect(match(full, "gone") == nil)
+    // on the shown desktop the one on screen settles it, with or without a title to go by
+    #expect(match(full, "C", visible: true) == 3)
+    #expect(match(full, "gone", visible: true) == 3)
+    #expect(match(small.offsetBy(dx: 50, dy: 0), "B") == nil)
+}

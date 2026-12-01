@@ -14,8 +14,12 @@ import Testing
     #expect(counts == [1: 2, 2: 1])
 }
 
-@Test func remembersMissingWindowsInTheirFirstOrder() {
-    // 1 is on another desktop, 2 is still listed, 3 was closed, 4 is new
-    let result = remember(["1", "2", "3"], ["4", "2 renamed"], same: { $0.first == $1.first }) { $0 == "3" ? nil : $0 }
-    #expect(result == ["1", "2 renamed", "4"])
+@Test func nothingChangesSeat() {
+    let same: (String, String) -> Bool = { $0.first == $1.first }
+    // 1 is on another desktop, 2 was closed, 3 is still listed
+    let closed = reseat(["1", "2", "3"], ["3 renamed", "1"], same: same) { $0 == "2" ? nil : $0 }
+    #expect(closed == ["1", nil, "3 renamed"])
+    // the first newcomer takes the empty seat, the next goes to the end
+    let opened = reseat(closed, ["1", "3", "4", "5"], same: same) { $0 }
+    #expect(opened == ["1", "4", "3", "5"])
 }
