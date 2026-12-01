@@ -61,6 +61,56 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 @MainActor private var appSeats: [pid_t?] = []
 @MainActor private var nextID = 0
 
+/// One app's windows, kept in their seats. Nil when it has nothing to show.
+@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0) -> AppWindows? {
+    let pid = app.processIdentifier
+    let name = app.localizedName ?? "?"
+    let axApp = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(axApp, 0.3)
+    var value: CFTypeRef?
+    var error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
+    if error == .cannotComplete {
+        // a slow app gets one longer try
+        AXUIElementSetMessagingTimeout(axApp, 1)
+        error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
+    }
+    if error != .success { log("list \(name): AX error \(error.rawValue)") }
+    let live = (value as? [AXUIElement] ?? []).compactMap { element -> Window? in
+        let kind = attribute(element, kAXSubroleAttribute) as? String
+        guard kind == kAXStandardWindowSubrole || kind == kAXDialogSubrole else { return nil }
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        let title = attribute(element, kAXTitleAttribute) as? String ?? ""
+        return Window(id: 0, title: title.isEmpty ? "(untitled)" : title,
+                      minimized: attribute(element, kAXMinimizedAttribute) as? Bool ?? false, element: element)
+    }
+    let known = memory[pid]?.compactMap { $0 } ?? []
+    let merged = reseat(memory[pid] ?? [], live, same: { CFEqual($0.element, $1.element) }) { old in
+        var saved = old
+        saved.here = false
+        // a failed list says nothing about its windows, and asking each one would stall again
+        if error != .success { return saved }
+        var role: CFTypeRef?
+        let state = AXUIElementCopyAttributeValue(old.element, kAXRoleAttribute as CFString, &role)
+        return state == .invalidUIElement ? nil : saved
+    }
+    // a window keeps the id it was first given
+    let seats = merged.map { seat -> Window? in
+        guard let window = seat else { return nil }
+        if let old = known.first(where: { CFEqual($0.element, window.element) }) {
+            return Window(id: old.id, title: window.title, minimized: window.minimized,
+                          element: window.element, here: window.here)
+        }
+        nextID += 1
+        return Window(id: nextID, title: window.title, minimized: window.minimized, element: window.element)
+    }
+    let windows = seats.compactMap { $0 }
+    // an app with no windows left starts over with fresh seats
+    memory[pid] = windows.isEmpty ? nil : seats
+    let extra = max(0, records - windows.count)
+    log("list \(name): live \(live.count), remembered \(windows.filter { !$0.here }.count), merged \(windows.count), \(extra) other records")
+    return windows.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: windows.isEmpty ? [] : seats, extra: extra)
+}
+
 // shortcut: reads apps one by one on the main thread, so each hung app adds about 1 s; move off it if opening lags.
 /// One entry per app place, nil when that place is empty.
 @MainActor func listWindows() -> [AppWindows?] {
@@ -69,55 +119,8 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     let apps = NSWorkspace.shared.runningApplications
         .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }
     memory = memory.filter { pid, _ in apps.contains { $0.processIdentifier == pid } }
-    let found = apps.compactMap { app -> AppWindows? in
-        let pid = app.processIdentifier
-        let name = app.localizedName ?? "?"
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(axApp, 0.3)
-        var value: CFTypeRef?
-        var error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
-        if error == .cannotComplete {
-            // a slow app gets one longer try
-            AXUIElementSetMessagingTimeout(axApp, 1)
-            error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
-        }
-        if error != .success { log("list \(name): AX error \(error.rawValue)") }
-        let live = (value as? [AXUIElement] ?? []).compactMap { element -> Window? in
-            let kind = attribute(element, kAXSubroleAttribute) as? String
-            guard kind == kAXStandardWindowSubrole || kind == kAXDialogSubrole else { return nil }
-            AXUIElementSetMessagingTimeout(element, 0.3)
-            let title = attribute(element, kAXTitleAttribute) as? String ?? ""
-            return Window(id: 0, title: title.isEmpty ? "(untitled)" : title,
-                          minimized: attribute(element, kAXMinimizedAttribute) as? Bool ?? false, element: element)
-        }
-        let known = memory[pid]?.compactMap { $0 } ?? []
-        let merged = reseat(memory[pid] ?? [], live, same: { CFEqual($0.element, $1.element) }) { old in
-            var saved = old
-            saved.here = false
-            // a failed list says nothing about its windows, and asking each one would stall again
-            if error != .success { return saved }
-            var role: CFTypeRef?
-            let state = AXUIElementCopyAttributeValue(old.element, kAXRoleAttribute as CFString, &role)
-            return state == .invalidUIElement ? nil : saved
-        }
-        // a window keeps the id it was first given
-        let seats = merged.map { seat -> Window? in
-            guard let window = seat else { return nil }
-            if let old = known.first(where: { CFEqual($0.element, window.element) }) {
-                return Window(id: old.id, title: window.title, minimized: window.minimized,
-                              element: window.element, here: window.here)
-            }
-            nextID += 1
-            return Window(id: nextID, title: window.title, minimized: window.minimized, element: window.element)
-        }
-        let windows = seats.compactMap { $0 }
-        // an app with no windows left starts over with fresh seats
-        memory[pid] = windows.isEmpty ? nil : seats
-        let extra = max(0, (records[pid] ?? 0) - windows.count)
-        log("list \(name): live \(live.count), remembered \(windows.filter { !$0.here }.count), merged \(windows.count), \(extra) other records")
-        return windows.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: windows.isEmpty ? [] : seats, extra: extra)
-    }
-    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    let found = apps.compactMap { listWindows(of: $0, records: records[$0.processIdentifier] ?? 0) }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     // alphabetical the first time, then each app keeps its place until it quits
     appSeats = reseat(appSeats, found.map(\.id), same: ==) { pid in apps.contains { $0.processIdentifier == pid } ? pid : nil }
     // opening the grid waits for this, so it is the lag to watch
@@ -136,6 +139,8 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     }
     codes.append(AXUIElementSetAttributeValue(window.element, kAXMainAttribute as CFString, kCFBooleanTrue))
     codes.append(AXUIElementPerformAction(window.element, kAXRaiseAction as CFString))
+    // a click on a Dock card comes while another app is active, when macOS may ignore activate()
+    if !NSApp.isActive { codes.append(AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)) }
     NSApp.yieldActivation(to: app)
     let activated = app.activate()
     let name = app.localizedName ?? "?"
@@ -149,6 +154,16 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     }
 }
 
+/// Presses the window's own close button, so the app can still ask about unsaved work.
+func closeWindow(_ window: Window) -> AXError {
+    guard let button = attribute(window.element, kAXCloseButtonAttribute) else { return .attributeUnsupported }
+    return AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+}
+
+func minimiseWindow(_ window: Window) -> AXError {
+    AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+}
+
 /// For an app none of whose windows have been seen yet.
 @MainActor func openApplication(_ app: NSRunningApplication) {
     if app.isHidden { app.unhide() }
@@ -157,15 +172,30 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     log("open \(app.localizedName ?? "?"): activate \(activated)")
 }
 
+/// The main, swipe and freeze-watching threads all log, so lines are written one at a time.
+private let logQueue = DispatchQueue(label: "log")
+
 /// App names and result codes only. Window titles are private and are never logged.
 func log(_ message: String) {
-    let url = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/WindowGrid.log")
-    let line = Data("\(Date().ISO8601Format()) \(message)\n".utf8)
+    logQueue.sync {
+        append("\(Date().ISO8601Format()) \(message)\n",
+               to: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/WindowGrid.log"))
+    }
+}
+
+/// A full file is set aside as `.old`, replacing the one before, so the log never holds much more than twice `limit`.
+func append(_ line: String, to url: URL, limit: Int = 1_000_000) {
+    let files = FileManager.default
+    if let size = (try? files.attributesOfItem(atPath: url.path))?[.size] as? Int, size >= limit {
+        let old = url.appendingPathExtension("old")
+        try? files.removeItem(at: old)
+        try? files.moveItem(at: url, to: old)
+    }
     if let handle = try? FileHandle(forWritingTo: url) {
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
-        try? handle.write(contentsOf: line)
+        try? handle.write(contentsOf: Data(line.utf8))
     } else {
-        try? line.write(to: url)
+        try? Data(line.utf8).write(to: url)
     }
 }

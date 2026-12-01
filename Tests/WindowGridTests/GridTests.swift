@@ -123,3 +123,20 @@ import Testing
     model.keyUp(49)
     #expect(model.looking == nil)
 }
+
+@MainActor @Test func oneReturnOpensAnOnlyWindowButNeverAnUnchosenOne() {
+    var picked: [Int] = []
+    let only = Window(id: 7, title: "Only", minimized: false, element: AXUIElementCreateSystemWide())
+    let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [nil, only], extra: 0)]) {}
+    model.switcher = { window, _ in picked.append(window.id) }
+    _ = model.key(0, text: "a")
+    _ = model.key(36)
+    #expect(picked == [7])
+    let two = sample()
+    two.switcher = { window, _ in picked.append(window.id) }
+    _ = two.key(0, text: "a")
+    _ = two.key(36)
+    #expect(picked == [7] && two.cardCursor == 0)
+    _ = two.key(36)
+    #expect(picked == [7, 20])
+}

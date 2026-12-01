@@ -45,4 +45,67 @@ import Testing
     #expect(step(from: 6, .up, columns: 5, occupied: places) == 0 || step(from: 6, .up, columns: 5, occupied: places) == 2)
     #expect(step(from: 3, .up, columns: 5, occupied: places) == 3)
     #expect(step(from: nil, .down, columns: 5, occupied: [false, false]) == nil)
+    // two rows of three: icons read on, cards stop at the row's end
+    let full = Array(repeating: true, count: 6)
+    #expect(step(from: 2, .right, columns: 3, occupied: full) == 3)
+    #expect(step(from: 2, .right, columns: 3, occupied: full, withinRow: true) == 2)
+    #expect(step(from: 3, .left, columns: 3, occupied: full, withinRow: true) == 3)
+    #expect(step(from: 3, .right, columns: 3, occupied: full, withinRow: true) == 4)
+}
+
+@Test func dockCardsSitAboveTheIconAndStayOnScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let size = dockPanelSize(count: 3, columns: 3)
+    // Accessibility counts y from the top: this icon is at the bottom of the screen
+    let middle = dockPanelFrame(item: CGRect(x: 700, y: 886, width: 60, height: 64), size: size, mainHeight: 956, screen: screen)
+    #expect(middle.icon == CGRect(x: 700, y: 6, width: 60, height: 64))
+    #expect(middle.panel == CGRect(x: 730 - size.width / 2, y: 82, width: size.width, height: size.height))
+    let left = dockPanelFrame(item: CGRect(x: 10, y: 886, width: 60, height: 64), size: size, mainHeight: 956, screen: screen)
+    #expect(left.panel.minX == 8)
+    let right = dockPanelFrame(item: CGRect(x: 1400, y: 886, width: 60, height: 64), size: size, mainHeight: 956, screen: screen)
+    #expect(right.panel.maxX == 1462)
+    // many rows stop below the top of the screen and scroll
+    let tall = dockPanelFrame(item: CGRect(x: 700, y: 886, width: 60, height: 64),
+                              size: dockPanelSize(count: 40, columns: 5), mainHeight: 956, screen: screen)
+    #expect(tall.panel.maxY == 948)
+}
+
+@Test func dockCardsAndTheLargeViewFitTheScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    #expect(dockColumns(1, width: 1470) == 1)
+    #expect(dockColumns(12, width: 1470) == 5)
+    #expect(dockColumns(12, width: 800) == 4)
+    #expect(dockPanelSize(count: 6, columns: 5).height == dockPanelSize(count: 10, columns: 5).height)
+    let cards = CGRect(x: 8, y: 82, width: 256, height: 232)
+    let large = peekFrame(above: cards, screen: screen)!
+    #expect(!large.intersects(cards))
+    #expect(large.minX == 8 && large.maxY <= 956)
+    // four rows of cards leave no room above them
+    #expect(peekFrame(above: CGRect(x: 8, y: 82, width: 1224, height: 802), screen: screen) == nil)
+}
+
+@Test func aHiddenDockIsNotSlidInYet() {
+    #expect(hasSlidIn(CGRect(x: 470, y: 833, width: 103, height: 118), mainHeight: 956))
+    #expect(!hasSlidIn(CGRect(x: 502, y: 956, width: 58, height: 74), mainHeight: 956))
+}
+
+@Test func restingOnACardFollowsTheChoice() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let panel = CGRect(x: 400, y: 134, width: 370, height: 180)
+    let card = CGRect(x: 412, y: 146, width: 168, height: 128)
+    #expect(restFrame(.off, card: card, panel: panel, screen: screen) == nil)
+    #expect(restFrame(.large, card: card, panel: panel, screen: screen) == peekFrame(above: panel, screen: screen))
+    let zoom = restFrame(.zoom, card: card, panel: panel, screen: screen)
+    #expect(zoom == CGRect(x: 328, y: 280, width: 336, height: 256))
+    // never over the card, never off screen, nothing without room
+    let low = CGRect(x: 10, y: 146, width: 168, height: 128), high = CGRect(x: 10, y: 700, width: 168, height: 128)
+    #expect(restFrame(.zoom, card: low, panel: panel, screen: screen)?.minX == 8)
+    #expect(restFrame(.zoom, card: high, panel: panel, screen: screen) == nil)
+}
+
+@Test func restingLongerStepsFromMediumToLarge() {
+    #expect(CardRest.steps.stages.map(\.size) == [.zoom, .large])
+    #expect(CardRest.large.stages.map(\.size) == [.large])
+    #expect(CardRest.zoom.stages.map(\.size) == [.zoom])
+    #expect(CardRest.off.stages.isEmpty)
 }

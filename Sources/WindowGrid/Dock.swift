@@ -1,0 +1,338 @@
+import AppKit
+import ApplicationServices
+import SwiftUI
+
+/// A click works at once, although the panel never becomes the active window.
+private final class FirstClickView: NSHostingView<AnyView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+private func frame(_ element: AXUIElement) -> CGRect? {
+    var origin = CGPoint.zero, size = CGSize.zero
+    guard let position = value(element, kAXPositionAttribute), let extent = value(element, kAXSizeAttribute),
+          AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(extent as! AXValue, .cgSize, &size) else { return nil }
+    return CGRect(origin: origin, size: size)
+}
+
+/// Pointing at an app in the Dock shows its window cards above the icon. The Dock reports the icon under the
+/// pointer as its list's selected item.
+// shortcut: bottom Dock on the main screen only; add side placement and other screens if needed.
+@MainActor final class DockPreviews {
+    private let busy: () -> Bool
+    private var dockID: pid_t?
+    private var observer: AXObserver?
+    private var list: AXUIElement?
+    private var hovered: AXUIElement?
+    private var pending: Task<Void, Never>?
+    private var watching: Task<Void, Never>?
+    private var clicks: Any?
+    private var heard = false
+    /// What the panel shows now; nil while it is closed or fading out.
+    private var shown: (model: GridModel, entry: AppWindows, icon: CGRect, zone: CGRect)?
+    private var cards: [Int: CGRect] = [:]
+    private var pointed: Int?
+    private var cardHeard = false
+    private var peeking: Task<Void, Never>?
+    private var enlarged: CardRest?
+    private lazy var panel = Self.floating("WindowGrid Dock previews")
+    /// The large view of one window. Clicks pass through it.
+    private lazy var peek: NSPanel = {
+        let peek = Self.floating("WindowGrid Dock large preview")
+        peek.ignoresMouseEvents = true
+        return peek
+    }()
+
+    private static func floating(_ title: String) -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = title
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.appearance = NSAppearance(named: .darkAqua)
+        return panel
+    }
+
+    /// `busy` is true while the full grid is up, which these must not cover.
+    init(busy: @escaping () -> Bool) { self.busy = busy }
+
+    func attach() {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+              dock.processIdentifier != dockID else { return }
+        let element = AXUIElementCreateApplication(dock.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        let children = value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        guard let list = children.first(where: { value($0, kAXRoleAttribute) as? String == kAXListRole }) else {
+            return log("dock: no icon list found")
+        }
+        AXUIElementSetMessagingTimeout(list, 0.3)
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, me in
+            guard let me else { return }
+            MainActor.assumeIsolated { Unmanaged<DockPreviews>.fromOpaque(me).takeUnretainedValue().selectionChanged() }
+        }
+        guard AXObserverCreate(dock.processIdentifier, callback, &created) == .success, let created else {
+            return log("dock: could not create an observer")
+        }
+        let error = AXObserverAddNotification(created, list, kAXSelectedChildrenChangedNotification as CFString,
+                                              Unmanaged.passUnretained(self).toOpaque())
+        guard error == .success else { return log("dock: could not watch, AX error \(error.rawValue)") }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
+        if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes) }
+        observer = created
+        self.list = list
+        dockID = dock.processIdentifier
+        let items = value(list, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        items.forEach(limitWait)
+        let apps = items.filter(isApp)
+        log("dock: watching, \(apps.count) app icons, \(apps.filter { running($0) != nil }.count) matched to running apps")
+    }
+
+    /// A timeout set on the Dock does not carry to its icons, and waiting on one would freeze us.
+    private func limitWait(_ item: AXUIElement) { AXUIElementSetMessagingTimeout(item, 0.3) }
+
+    private func isApp(_ item: AXUIElement) -> Bool { value(item, kAXSubroleAttribute) as? String == "AXApplicationDockItem" }
+
+    private var selected: AXUIElement? {
+        list.flatMap { (value($0, kAXSelectedChildrenAttribute) as? [AXUIElement])?.first }
+    }
+
+    private func running(_ item: AXUIElement) -> NSRunningApplication? {
+        guard let url = value(item, kAXURLAttribute) as? URL else { return nil }
+        let path = url.resolvingSymlinksInPath().path
+        return NSWorkspace.shared.runningApplications.first {
+            $0.activationPolicy == .regular && $0.bundleURL?.resolvingSymlinksInPath().path == path
+        }
+    }
+
+    private func selectionChanged() {
+        pending?.cancel()
+        // over the cards, whatever the Dock says is not meant to replace them
+        if shown != nil && panel.frame.contains(NSEvent.mouseLocation) { return }
+        // nothing selected means the pointer left the Dock, perhaps for the cards: where it is decides
+        guard let item = selected else { return }
+        limitWait(item)
+        if !heard {
+            heard = true
+            log("dock: hover reported")
+        }
+        if let hovered, CFEqual(hovered, item), shown != nil { return }
+        // the first wait lets a hidden Dock finish sliding in; the shorter one only stops icons passed over
+        let wait = shown == nil ? 0.25 : 0.12
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled { await self?.show(item) }
+        }
+    }
+
+    /// An icon with nothing to show leaves open cards alone: the pointer may only be passing it on the way to them.
+    private func show(_ item: AXUIElement) async {
+        // cards placed from a Dock that is still hidden would land on top of it
+        var spot = frame(item)
+        for _ in 0..<12 {
+            guard let at = spot, let main = NSScreen.screens.first, !hasSlidIn(at, mainHeight: main.frame.height) else { break }
+            try? await Task.sleep(for: .seconds(0.05))
+            if Task.isCancelled { return }
+            spot = frame(item)
+        }
+        guard !busy() else { return }
+        guard let current = selected, CFEqual(current, item) else { return log("dock: pointer moved on") }
+        guard isApp(item) else { return log("dock: not an app icon") }
+        guard let list, let strip = frame(list), strip.width > strip.height else { return log("dock: not along the bottom") }
+        guard let app = running(item) else { return log("dock: icon matches no running app") }
+        guard app.processIdentifier != getpid(), let spot, let main = NSScreen.screens.first
+        else { return log("dock: no icon position") }
+        guard hasSlidIn(spot, mainHeight: main.frame.height) else { return log("dock: icon still off screen \(spot.integral)") }
+        guard let entry = listWindows(of: app), !entry.windows.isEmpty
+        else { return log("dock: no windows seen for \(app.localizedName ?? "?")") }
+        hovered = item
+        present(entry, icon: spot, keeping: nil)
+    }
+
+    /// Draws the cards, or redraws them in place. An open panel glides to its new place instead of blinking.
+    private func present(_ entry: AppWindows, icon spot: CGRect, keeping old: CGRect?) {
+        guard let main = NSScreen.screens.first else { return }
+        stopWatching()
+        let model = GridModel(trusted: true, apps: [entry]) { [weak self] in self?.hide("card picked") }
+        let columns = dockColumns(entry.windows.count, width: main.frame.width)
+        let place = dockPanelFrame(item: spot, size: dockPanelSize(count: entry.windows.count, columns: columns),
+                                   mainHeight: main.frame.height, screen: main.frame)
+        let view = AnyView(DockCards(model: model, entry: entry, columns: columns,
+                                     close: { [weak self] in self?.close($0) },
+                                     minimise: { [weak self] in self?.minimise($0) },
+                                     placed: { [weak self] in self?.cards[$0] = $1 }).id(UUID()))
+        if old == nil { log("dock: showing \(entry.name), \(entry.windows.count) windows, icon \(place.icon.integral), cards \(place.panel.integral)") }
+        cards = [:]
+        if let host = panel.contentView as? FirstClickView {
+            host.rootView = view
+        } else {
+            let host = FirstClickView(rootView: view)
+            // the panel's size is ours to set, and to animate
+            host.sizingOptions = []
+            panel.contentView = host
+        }
+        if !panel.isVisible {
+            panel.alphaValue = 0
+            panel.setFrame(place.panel.offsetBy(dx: 0, dy: -8), display: true)
+            panel.orderFrontRegardless()
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(place.panel, display: true)
+        }
+        // after closing a card the panel shrinks, perhaps from under the pointer, so the old room still counts
+        var zone = hoverZone(icon: place.icon, cards: place.panel)
+        if let old { zone = zone.union(old) }
+        shown = (model, entry, spot, zone)
+        model.loadPreviews(of: entry)
+        keepWhilePointed(zone, panelFrame: place.panel)
+    }
+
+    private func close(_ window: Window) {
+        guard let app = shown?.entry.app else { return }
+        log("dock: close \(app.localizedName ?? "?") window \(window.id): code \(closeWindow(window).rawValue)")
+        after(window) { [weak self] still in
+            // still there: most likely the app is asking about unsaved work, so bring that question into view
+            if let still {
+                self?.hide("window did not close")
+                switchTo(still, of: app)
+            }
+        }
+    }
+
+    private func minimise(_ window: Window) {
+        guard let app = shown?.entry.app else { return }
+        log("dock: minimise \(app.localizedName ?? "?") window \(window.id): code \(minimiseWindow(window).rawValue)")
+        after(window) { _ in }
+    }
+
+    /// Gives the app a moment, then redraws the cards from what it now lists.
+    private func after(_ window: Window, then check: @escaping @MainActor (Window?) -> Void) {
+        guard let app = shown?.entry.app else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.6))
+            let entry = app.isTerminated ? nil : listWindows(of: app)
+            if let self, let now = shown, now.entry.id == app.processIdentifier {
+                if let entry, !entry.windows.isEmpty { present(entry, icon: now.icon, keeping: now.zone) }
+                else { hide("no windows left") }
+            }
+            check(entry?.windows.first { $0.id == window.id && $0.here })
+        }
+    }
+
+    /// The position is checked, because no mouse events reach us from both the Dock and our own panel. Cards are
+    /// found the same way, as hover events cannot be counted on while another app is active.
+    private func keepWhilePointed(_ zone: CGRect, panelFrame: CGRect) {
+        // a click elsewhere, the Dock icon included, is meant for something else
+        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hide("click elsewhere") }
+        }
+        watching = Task { [weak self] in
+            var outside = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(0.1))
+                if Task.isCancelled { return }
+                let at = NSEvent.mouseLocation
+                outside = zone.contains(at) ? 0 : outside + 1
+                if outside == 3 { self?.hide("pointer at \(Int(at.x)),\(Int(at.y)) left \(zone.integral)") }
+                // card places count down from the panel's top
+                let inPanel = CGPoint(x: at.x - panelFrame.minX, y: panelFrame.maxY - at.y)
+                self?.point(at: panelFrame.contains(at) ? self?.cards.first { $0.value.contains(inPanel) }?.key : nil,
+                            panelFrame: panelFrame)
+            }
+        }
+    }
+
+    /// Highlights the card under the pointer, and once the pointer rests there shows its window as chosen in the menu.
+    private func point(at seat: Int?, panelFrame: CGRect) {
+        guard seat != pointed, let shown else { return }
+        pointed = seat
+        shown.model.cardCursor = seat
+        dropPeek()
+        guard let seat, let window = shown.entry.seats[seat] else { return }
+        if !cardHeard {
+            cardHeard = true
+            log("dock: pointer on a card")
+        }
+        let stages = CardRest.chosen.stages
+        peeking = Task { [weak self] in
+            // the card's picture at first, which is all a minimised window has, then a sharper one that is not kept
+            var picture = shown.model.previews[window.id]
+            for stage in stages {
+                try? await Task.sleep(for: .seconds(stage.wait))
+                guard !Task.isCancelled, let main = NSScreen.screens.first, let place = self?.cards[seat] else { return }
+                // card places count down from the panel's top
+                let card = CGRect(x: panelFrame.minX + place.minX, y: panelFrame.maxY - place.maxY,
+                                  width: place.width, height: place.height)
+                // without room for this size, the one already showing stays
+                guard let frame = restFrame(stage.size, card: card, panel: panelFrame, screen: main.frame) else { continue }
+                let show: @MainActor (CGImage) -> Void = { image in
+                    guard !Task.isCancelled, let self, self.pointed == seat, self.shown?.model === shown.model else { return }
+                    picture = image
+                    self.enlarge(image, title: window.title, in: frame, size: stage.size)
+                }
+                if let picture { show(picture) }
+                await capturePreviews(of: [window], app: shown.entry.id, longestSide: stage.size == .zoom ? 700 : 1600) { _, image in
+                    show(image)
+                }
+            }
+        }
+    }
+
+    private func enlarge(_ image: CGImage, title: String, in frame: CGRect, size: CardRest) {
+        let host = NSHostingView(rootView: PeekView(image: image, title: title))
+        // or the picture's own size would resize the panel
+        host.sizingOptions = []
+        peek.contentView = host
+        peek.setFrame(frame, display: true)
+        if !peek.isVisible { peek.orderFrontRegardless() }
+        if enlarged != size {
+            enlarged = size
+            log("dock: \(size.rawValue) preview shown")
+        }
+    }
+
+    private func dropPeek() {
+        peeking?.cancel()
+        peek.orderOut(nil)
+        peek.contentView = nil
+        enlarged = nil
+    }
+
+    private func stopWatching() {
+        watching?.cancel()
+        if let clicks { NSEvent.removeMonitor(clicks) }
+        clicks = nil
+        pointed = nil
+        dropPeek()
+    }
+
+    /// `at once` is for when the full grid is about to cover the screen.
+    func hide(_ reason: String, atOnce: Bool = false) {
+        if shown != nil { log("dock: cards closed: \(reason)") }
+        stopWatching()
+        shown = nil
+        hovered = nil
+        guard panel.isVisible else { return }
+        let remove: @MainActor () -> Void = { [weak self] in
+            // new cards may have opened while these faded
+            guard let self, shown == nil else { return }
+            panel.orderOut(nil)
+            panel.contentView = nil
+        }
+        if atOnce || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return remove() }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.12
+            panel.animator().alphaValue = 0
+        }, completionHandler: { MainActor.assumeIsolated { remove() } })
+    }
+}

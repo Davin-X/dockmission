@@ -21,3 +21,11 @@ import Testing
     #expect(match(full, "gone", visible: true) == 3)
     #expect(match(small.offsetBy(dx: 50, dy: 0), "B") == nil)
 }
+
+@Test func aBrowserTitleWithItsNameAddedStillMatches() {
+    let full = CGRect(x: 0, y: 33, width: 1470, height: 923)
+    let two = [(frame: full, title: "Inbox", onScreen: true), (frame: full, title: "Inbox - Work", onScreen: true)]
+    #expect(matchWindow(frame: full, title: "Inbox - Brave", visible: true, among: two) == 0)
+    #expect(matchWindow(frame: full, title: "Inbox - Work - Brave", visible: true, among: two) == 1)
+    #expect(matchWindow(frame: full, title: "Inboxes - Brave", visible: true, among: two) == nil)
+}

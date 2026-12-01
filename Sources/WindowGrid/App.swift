@@ -21,6 +21,7 @@ final class GridPanel: NSPanel {
     private var statusItem: NSStatusItem!
     private var hotKey: EventHotKeyRef?
     private weak var current: GridModel?
+    private lazy var dock = DockPreviews { [weak self] in self?.panel.isVisible == true && NSApp.isActive }
     private lazy var panel: GridPanel = {
         let panel = GridPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.title = "WindowGrid"
@@ -44,6 +45,14 @@ final class GridPanel: NSPanel {
         let menu = NSMenu()
         menu.addItem(withTitle: registered ? "Show windows (⌃⌥G)" : "Show windows (⌃⌥G is taken)",
                      action: #selector(show), keyEquivalent: "").target = self
+        let rests = NSMenu()
+        for rest in CardRest.allCases {
+            let item = rests.addItem(withTitle: rest.title, action: #selector(chooseCardRest), keyEquivalent: "")
+            item.target = self
+            item.representedObject = rest.rawValue
+            item.state = rest == CardRest.chosen ? .on : .off
+        }
+        menu.addItem(withTitle: "When resting on a Dock card", action: nil, keyEquivalent: "").submenu = rests
         menu.addItem(withTitle: "Quit WindowGrid", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
         // asks macOS to show its own permission prompt; only the user can grant it
@@ -63,7 +72,18 @@ final class GridPanel: NSPanel {
             log("app lost front, grid hides if open")
             MainActor.assumeIsolated { self?.current?.cancelTyped() }
         }
+        // a crowded menu bar can hide the icon behind the notch, taking the settings with it
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            let window = self?.statusItem.button?.window
+            log("menu icon: at \(window?.frame.integral ?? .zero), on screen \(window?.occlusionState.contains(.visible) ?? false)")
+        }
         desktopChanged()
+    }
+
+    @objc private func chooseCardRest(_ chosen: NSMenuItem) {
+        UserDefaults.standard.set(chosen.representedObject, forKey: CardRest.key)
+        chosen.menu?.items.forEach { $0.state = $0 === chosen ? .on : .off }
+        log("dock: card rest set to \(CardRest.chosen.rawValue)")
     }
 
     @objc private func desktopChanged() {
@@ -76,6 +96,8 @@ final class GridPanel: NSPanel {
         // opening the grid has just scanned, and scanning again would stall its animation
         if panel.isVisible && NSApp.isActive { return }
         guard AXIsProcessTrusted() else { return }
+        // again on every change: the Dock may have restarted, or access may only just have been granted
+        dock.attach()
         let apps = listWindows()
         // picture the app being visited now, so its cards are ready the next time the grid opens
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -118,6 +140,7 @@ final class GridPanel: NSPanel {
     }
 
     @objc func show() {
+        dock.hide("grid opened", atOnce: true)
         let trusted = AXIsProcessTrusted()
         let model = GridModel(trusted: trusted, apps: trusted ? listWindows() : []) { [weak self] in
             self?.panel.orderOut(nil)

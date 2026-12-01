@@ -1,3 +1,4 @@
+import Foundation
 import AppKit
 import Testing
 @testable import WindowGrid
@@ -22,4 +23,14 @@ import Testing
     // the first newcomer takes the empty seat, the next goes to the end
     let opened = reseat(closed, ["1", "3", "4", "5"], same: same) { $0 }
     #expect(opened == ["1", "4", "3", "5"])
+}
+
+@Test func aFullLogIsSetAsideOnce() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "x.log")
+    for line in ["aaaa\n", "bbbb\n", "cccc\n", "dddd\n", "eeee\n"] { append(line, to: file, limit: 10) }
+    #expect(try String(contentsOf: file, encoding: .utf8) == "eeee\n")
+    #expect(try String(contentsOf: file.appendingPathExtension("old"), encoding: .utf8) == "cccc\ndddd\n")
 }

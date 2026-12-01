@@ -12,7 +12,7 @@ private let appColumns = 5
     }
 }
 
-private let pickBlue = Color(red: 0x3f / 255, green: 0x6f / 255, blue: 0xe8 / 255)
+let pickBlue = Color(red: 0x3f / 255, green: 0x6f / 255, blue: 0xe8 / 255)
 
 private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 
@@ -53,12 +53,10 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
         self.trusted = trusted
         self.apps = apps
         self.dismiss = dismiss
-        let listed = Set(apps.flatMap { $0?.windows.map(\.id) ?? [] })
-        lastPreviews = lastPreviews.filter { listed.contains($0.key) }
         previews = lastPreviews
     }
 
-    private func loadPreviews(of entry: AppWindows) {
+    func loadPreviews(of entry: AppWindows) {
         Task { [weak self] in
             await rememberPreviews(of: entry) { self?.previews[$0] = $1 }
         }
@@ -66,6 +64,9 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
 
     /// Takes every app's pictures as the grid opens, so they are mostly there before a hover asks for them.
     func loadAllPreviews() {
+        // only here: the grid lists every app, so anything else belongs to a window that is gone
+        let listed = Set(apps.flatMap { $0?.windows.map(\.id) ?? [] })
+        lastPreviews = lastPreviews.filter { listed.contains($0.key) }
         Task { [weak self] in
             for entry in self?.apps.compactMap({ $0 }) ?? [] {
                 // stop once this showing of the grid is gone
@@ -185,6 +186,9 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
             openTyped()
         } else if let entry = openApp, let i = cardCursor, let window = entry.seats[i] {
             pick(window, of: entry.app)
+        } else if let entry = openApp, entry.windows.count == 1 {
+            // only one it can mean; with several, the first Return highlights one so nothing unchosen opens
+            pick(entry.windows[0], of: entry.app)
         } else if let slot = open ?? appCursor {
             choose(app: slot)
             cardCursor = openApp?.seats.firstIndex { $0 != nil }
@@ -197,7 +201,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
             pinned = true
             cardCursor = step(from: cardCursor, arrow,
                               columns: isWall(entry.seats.count) ? wallColumns(screenWidth) : entry.seats.count,
-                              occupied: entry.seats.map { $0 != nil })
+                              occupied: entry.seats.map { $0 != nil }, withinRow: true)
         } else {
             timer?.cancel()
             appCursor = step(from: appCursor, arrow, columns: appColumns, occupied: apps.map { $0 != nil })
@@ -513,7 +517,7 @@ struct GridView: View {
     }
 }
 
-private struct AppImage: View {
+struct AppImage: View {
     let app: NSRunningApplication
     let size: CGFloat
 

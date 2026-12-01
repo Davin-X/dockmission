@@ -7,6 +7,76 @@ func isWall(_ seats: Int) -> Bool { seats > 7 }
 /// Depends only on the screen width, so a new window never moves a card.
 func wallColumns(_ width: CGFloat) -> Int { max(1, min(5, Int((width - 50) / 214))) }
 
+/// Dock cards are all one size, mostly picture, so the panel never jumps when a picture arrives.
+let dockCard = CGSize(width: 168, height: 128)
+
+/// As many cards across as fit, five at most.
+func dockColumns(_ count: Int, width: CGFloat) -> Int { max(1, min(count, 5, Int((width - 30) / (dockCard.width + 10)))) }
+
+func dockPanelSize(count: Int, columns: Int) -> CGSize {
+    let rows = (count + columns - 1) / columns
+    return CGSize(width: CGFloat(columns) * (dockCard.width + 10) + 14, height: CGFloat(rows) * (dockCard.height + 10) + 42)
+}
+
+/// Where a window is shown large: above the cards, so it never covers the one pointed at. Nil without room.
+// shortcut: many rows of cards leave no room and so no large view; scroll or shrink the cards if that happens often.
+func peekFrame(above panel: CGRect, screen: CGRect) -> CGRect? {
+    let width = min(900, screen.width * 0.7), height = min(560, screen.maxY - panel.maxY - 20)
+    guard height >= 220 else { return nil }
+    let x = max(screen.minX + 8, min(panel.midX - width / 2, screen.maxX - width - 8))
+    return CGRect(x: x, y: panel.maxY + 10, width: width, height: height)
+}
+
+/// What resting on a Dock card does, chosen in the menu bar.
+enum CardRest: String, CaseIterable {
+    case steps, large, zoom, off
+    var title: String {
+        switch self {
+        case .steps: "Medium, then large"
+        case .large: "Large preview"
+        case .zoom: "Medium preview"
+        case .off: "Off"
+        }
+    }
+    /// The previews to show one after another, each after resting that many seconds more.
+    var stages: [(wait: Double, size: CardRest)] {
+        switch self {
+        case .steps: [(0.5, .zoom), (1, .large)]
+        case .large, .zoom: [(0.5, self)]
+        case .off: []
+        }
+    }
+    static let key = "dockCardRest"
+    static var chosen: CardRest { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .steps }
+}
+
+/// Where the window is shown while the pointer rests on `card`; nil to show nothing. Window coordinates, y up.
+func restFrame(_ rest: CardRest, card: CGRect, panel: CGRect, screen: CGRect) -> CGRect? {
+    switch rest {
+    case .off, .steps: return nil
+    case .large: return peekFrame(above: panel, screen: screen)
+    case .zoom:
+        // above the card, so its buttons stay in reach; less than card height is no zoom at all
+        let width = dockCard.width * 2, height = min(dockCard.height * 2, screen.maxY - card.maxY - 14)
+        guard height >= dockCard.height else { return nil }
+        let x = max(screen.minX + 8, min(card.midX - width / 2, screen.maxX - width - 8))
+        return CGRect(x: x, y: card.maxY + 6, width: width, height: height)
+    }
+}
+
+/// False while a hidden Dock is still below the screen or sliding in. `item` is as Accessibility gives it.
+func hasSlidIn(_ item: CGRect, mainHeight: CGFloat) -> Bool { item.maxY <= mainHeight + 1 }
+
+/// Where the cards go above a Dock icon. `item` is as Accessibility gives it, y down from the top of the main
+/// screen; the result and `screen` are window coordinates, y up.
+func dockPanelFrame(item: CGRect, size: CGSize, mainHeight: CGFloat, screen: CGRect) -> (icon: CGRect, panel: CGRect) {
+    let icon = CGRect(x: item.minX, y: mainHeight - item.maxY, width: item.width, height: item.height)
+    let bottom = icon.maxY + 12
+    let width = min(size.width, screen.width - 16)
+    let x = max(screen.minX + 8, min(icon.midX - width / 2, screen.maxX - width - 8))
+    return (icon, CGRect(x: x, y: bottom, width: width, height: min(size.height, screen.maxY - bottom - 8)))
+}
+
 /// Window 1 on the left, evenly spaced, the ends dipping and tilting outward.
 func fanSpot(_ i: Int, of seats: Int) -> (x: CGFloat, y: CGFloat, tilt: Double) {
     let k = CGFloat(i) - CGFloat(seats - 1) / 2
@@ -56,12 +126,15 @@ func letterPlace(_ text: String) -> Int? {
 enum Arrow { case left, right, up, down }
 
 /// The next occupied place for an arrow key. Empty places are skipped; with nowhere to go it stays put.
-func step(from: Int?, _ arrow: Arrow, columns: Int, occupied: [Bool]) -> Int? {
+func step(from: Int?, _ arrow: Arrow, columns: Int, occupied: [Bool], withinRow: Bool = false) -> Int? {
     let filled = occupied.indices.filter { occupied[$0] }
     guard let from else { return filled.first }
     switch arrow {
-    case .left: return filled.last { $0 < from } ?? from
-    case .right: return filled.first { $0 > from } ?? from
+    case .left, .right:
+        // the app icons read on into the next row; cards stop at the end of theirs
+        let next = arrow == .left ? filled.last { $0 < from } : filled.first { $0 > from }
+        guard let next, !withinRow || next / columns == from / columns else { return from }
+        return next
     case .up, .down:
         // the nearest row that way with something in it, then the nearest column
         let row = from / columns, column = from % columns

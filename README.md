@@ -6,6 +6,11 @@ Swipe up with three fingers, or press ⌃⌥G, to cover the screen with your app
 as a fan for up to 7 seats and a still grid from 8. Click a window to bring it up. Arrow keys move,
 Return opens, Esc goes back or closes.
 
+- Point at a running app in the Dock to see its window cards above the icon, and click one to switch to it.
+  The card you point at grows a little. Rest on it to see a medium preview just above it, then a large one; choose one size or neither under ▦ → When resting on a Dock card. Red and yellow buttons on the card you point at close or minimise its window; if the window does
+  not close (usually because the app is asking about unsaved work), WindowGrid brings it forward.
+  Only for a Dock at the bottom of the main screen, and only for apps with a window WindowGrid has seen.
+  The keys and search work in the full grid only.
 - Letters pick an app in grid order (A is the first place, gaps included), like clicking its icon. Then type a
   window number. Numbers work on chosen cards (letter, click or keys), not on ones opened by hovering.
 - Press / to search app names and window titles. Windows that do not match are dimmed, never moved. Return
@@ -37,6 +42,8 @@ The design mockup is `design/index.html`.
 - `Sources/WindowGrid/App.swift`: menu-bar item, hotkey, full-screen panel
 - `Sources/WindowGrid/Windows.swift`: listing, seats, switching, log
 - `Sources/WindowGrid/Grid.swift`: the screen (apps, fan, grid, keyboard)
+- `Sources/WindowGrid/Dock.swift`: the cards shown when you point at an app in the Dock
+- `Sources/WindowGrid/DockCards.swift`: how the Dock cards and the large preview look
 - `Sources/WindowGrid/Layout.swift`: card placement and arrow-key rules
 - `Sources/WindowGrid/Previews.swift`: window pictures for the cards and the large preview
 - `Sources/WindowGrid/Stall.swift`: records what the app was doing when it stops responding
@@ -67,7 +74,8 @@ WindowGrid from the Accessibility list and add it again. To avoid that, once per
 
 The certificate stays in your keychain and is only for local builds, not for giving the app to others.
 
-Log (app names and result codes, no window titles): `~/Library/Logs/WindowGrid.log`
+Log (app names and result codes, no window titles): `~/Library/Logs/WindowGrid.log`. At about 1 MB it moves to
+`WindowGrid.log.old`, replacing the one before.
 
 If the app stops responding for over a second, the log says so and `~/Library/Logs/WindowGrid-stall.txt`
 records what the code was doing (latest time only).

@@ -14,6 +14,11 @@ func matchWindow(frame: CGRect, title: String, visible: Bool,
     if here.count == 1 { return here[0] }
     let named = here.filter { candidates[$0].title == title }
     if named.count == 1 { return named[0] }
+    // browsers add " - Name" to the title they give Accessibility; the longest title that starts it is the one
+    let starts = here.filter { !candidates[$0].title.isEmpty && title.hasPrefix(candidates[$0].title + " - ") }
+    let longest = starts.map { candidates[$0].title.count }.max()
+    let closest = starts.filter { candidates[$0].title.count == longest }
+    if closest.count == 1 { return closest[0] }
     guard visible else { return nil }
     // some apps keep a second, hidden window in the very same place
     let shown = (named.isEmpty ? here : named).filter { candidates[$0].onScreen }
@@ -49,8 +54,19 @@ private func frame(of element: AXUIElement) -> CGRect? {
     var matched = 0, failed = 0
     await withTaskGroup(of: (Int, CGImage?).self) { group in
         for window in wanted {
-            guard let place = frame(of: window.element),
-                  let i = matchWindow(frame: place, title: window.title, visible: window.here, among: candidates) else { continue }
+            guard let place = frame(of: window.element) else {
+                log("previews: no position for window \(window.id)")
+                continue
+            }
+            guard let i = matchWindow(frame: place, title: window.title, visible: window.here, among: candidates) else {
+                // counts only, as titles are private
+                let near = candidates.filter { abs($0.frame.minX - place.minX) <= 2 && abs($0.frame.minY - place.minY) <= 2
+                    && abs($0.frame.width - place.width) <= 2 && abs($0.frame.height - place.height) <= 2 }
+                log("previews: no match for window \(window.id): same place \(near.count), same title \(near.filter { $0.title == window.title }.count), "
+                    + "on screen \(near.filter(\.onScreen).count), untitled \(near.filter { $0.title.isEmpty }.count), "
+                    + "title inside \(near.filter { !$0.title.isEmpty && window.title.contains($0.title) }.count)")
+                continue
+            }
             matched += 1
             let target = shared[i]
             let id = window.id
