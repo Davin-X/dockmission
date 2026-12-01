@@ -37,6 +37,8 @@ Next (step 3): search, letter and number keys, hold Space. The design mockup is 
 
 ## Build and run
 
+Needs macOS 14 or later and Xcode (the Command Line Tools alone cannot build it).
+
     scripts/dev.sh
 
 It runs the tests, builds `WindowGrid.app` and restarts it. If a test or the build fails, the running app is
