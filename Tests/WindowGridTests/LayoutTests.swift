@@ -27,6 +27,13 @@ import Testing
     }
 }
 
+@Test func searchAndNumberRules() {
+    #expect(matches(" chrome INV ", "Chrome Invoice, November") && !matches("chrome git", "Chrome Invoice") && matches("", "x"))
+    #expect(longer("1", [1, 12]) && !longer("2", [1, 2, 12]) && !longer("12", [1, 12]) && !longer("1", [1, 2, 9]))
+    #expect(letterPlace("a") == 0 && letterPlace("C") == 2 && letterPlace("z") == 25)
+    #expect(letterPlace("1") == nil && letterPlace("/") == nil && letterPlace("é") == nil && letterPlace("") == nil)
+}
+
 @Test func arrowsSkipEmptyPlaces() {
     // two rows of five; places 1, 5 and 7 are empty
     let places = [true, false, true, true, true, false, true, false, true]

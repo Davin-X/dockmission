@@ -34,3 +34,92 @@ import Testing
     try await Task.sleep(for: .seconds(0.8))
     #expect(model.open == 0)
 }
+
+@MainActor private func sample(closed: @escaping () -> Void = {}) -> GridModel {
+    func window(_ id: Int, _ title: String) -> Window {
+        Window(id: id, title: title, minimized: false, element: AXUIElementCreateSystemWide())
+    }
+    // twelve seats, the second one empty, so that 1 could still become 10, 11 or 12
+    var many: [Window?] = (1...12).map { window($0, "Sheet \($0)") }
+    many[1] = nil
+    return GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [window(20, "Invoice March"), window(21, "Notes")], extra: 0),
+                                           nil,
+                                           AppWindows(app: .current, seats: many, extra: 0)], dismiss: closed)
+}
+
+@MainActor @Test func lettersAndNumbersPickAWindow() async throws {
+    var picked: [Int] = []
+    let model = sample()
+    model.switcher = { window, _ in picked.append(window.id) }
+    func press(_ text: String) { _ = model.key(0, text: text) }
+    // a number does nothing until cards are chosen
+    press("1")
+    #expect(model.typed.isEmpty && picked.isEmpty)
+    // the gap keeps its letter
+    press("b")
+    #expect(model.open == nil)
+    press("c")
+    #expect(model.open == 2 && model.pinned)
+    // 1 waits, Esc drops it but keeps the cards
+    press("1")
+    #expect(model.typed == "1" && model.cardCursor == 0 && picked.isEmpty)
+    #expect(model.dimmed(app: model.openApp!.id, seat: 2) && !model.dimmed(app: model.openApp!.id, seat: 9))
+    _ = model.key(53)
+    #expect(model.typed.isEmpty && model.open == 2)
+    // two digits open at once, a lone one that cannot grow too
+    press("1"); press("2")
+    #expect(picked == [12])
+    press("3")
+    #expect(picked == [12, 3])
+    // left alone, the number typed opens after a moment
+    press("1")
+    try await Task.sleep(for: .seconds(1.5))
+    #expect(picked == [12, 3, 1])
+    // and not once the grid is out of sight
+    press("1")
+    model.cancelTyped()
+    try await Task.sleep(for: .seconds(1.5))
+    #expect(picked == [12, 3, 1])
+}
+
+@MainActor @Test func searchFindsWithoutMovingAnything() {
+    var picked: [Int] = []
+    var closes = 0
+    let model = sample { closes += 1 }
+    model.switcher = { window, _ in picked.append(window.id) }
+    func press(_ text: String, _ code: UInt16 = 0) { _ = model.key(code, text: text) }
+    press("/")
+    for c in "sheet 1" { press(String(c), c == " " ? 49 : 0) }
+    // Sheet 1, 10, 11 and 12, and Space was typed, not a preview
+    #expect(model.query == "sheet 1" && model.found.map(\.seat) == [0, 9, 10, 11] && model.looking == nil)
+    #expect(model.open == 2 && model.cardCursor == 0 && model.dimmed(slot: 0) && !model.dimmed(slot: 2))
+    press("", 126)
+    #expect(model.cardCursor == 11)
+    press("", 125)
+    #expect(model.cardCursor == 0)
+    press("x")
+    #expect(model.found.isEmpty && model.open == nil)
+    press("", 36)
+    #expect(closes == 0)
+    press("", 51)
+    #expect(model.query == "sheet 1")
+    _ = model.key(53)
+    #expect(!model.searching && model.query.isEmpty && closes == 0)
+    press("/"); press("i"); press("n"); press("v")
+    model.point(atCard: 1)
+    #expect(model.cardCursor == 0)
+    press("", 36)
+    #expect(picked == [20] && closes == 1)
+}
+
+@MainActor @Test func spaceShowsTheChosenCardOnlyWhileHeld() {
+    let model = sample()
+    _ = model.key(49, text: " ")
+    #expect(model.looking == nil)
+    _ = model.key(0, text: "a")
+    model.cardCursor = 1
+    _ = model.key(49, text: " ")
+    #expect(model.looking?.seat == 1)
+    model.keyUp(49)
+    #expect(model.looking == nil)
+}

@@ -33,7 +33,7 @@ private func frame(of element: AXUIElement) -> CGRect? {
 
 /// Takes a picture of each window that can be found and hands them over as they arrive.
 /// Pictures of windows are as private as their titles: they stay in memory and are never saved or logged.
-@MainActor func capturePreviews(of windows: [Window], app: pid_t, deliver: @escaping @MainActor (Int, CGImage) -> Void) async {
+@MainActor func capturePreviews(of windows: [Window], app: pid_t, longestSide: CGFloat = 400, deliver: @escaping @MainActor (Int, CGImage) -> Void) async {
     // a minimised window has nothing to draw, so it keeps the picture taken before
     let wanted = windows.filter { !$0.minimized }
     guard !wanted.isEmpty, CGPreflightScreenCaptureAccess() else { return }
@@ -55,8 +55,8 @@ private func frame(of element: AXUIElement) -> CGRect? {
             let target = shared[i]
             let id = window.id
             group.addTask {
-                // about twice the size of a card, which keeps capture quick and memory small
-                let scale = min(1, 400 / max(target.frame.width, target.frame.height, 1))
+                // the default is about twice the size of a card, which keeps capture quick and memory small
+                let scale = min(1, longestSide / max(target.frame.width, target.frame.height, 1))
                 let settings = SCStreamConfiguration()
                 settings.width = max(1, Int(target.frame.width * scale))
                 settings.height = max(1, Int(target.frame.height * scale))

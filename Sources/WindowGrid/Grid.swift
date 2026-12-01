@@ -28,6 +28,20 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     /// Where the pointer may be without closing the open cards. Set by the view that draws them.
     @ObservationIgnored var zone: CGRect?
     var screenWidth: CGFloat = 1440
+    /// Replaced by tests, which cannot switch real windows.
+    @ObservationIgnored var switcher: @MainActor (Window, NSRunningApplication) -> Void = switchTo
+    /// As private as the titles it is matched against: never logged or saved.
+    private(set) var query = ""
+    private(set) var searching = false
+    private(set) var hit = 0
+    /// Every seen window that fits the search, in grid order. Kept, as every icon and card asks.
+    private(set) var found: [(slot: Int, seat: Int)] = []
+    /// Window number typed so far.
+    private(set) var typed = ""
+    private var typing: Task<Void, Never>?
+    /// The window shown large while Space is held.
+    private(set) var looking: (app: AppWindows, seat: Int)?
+    private(set) var largePreview: CGImage?
     // not view @State: the body reads these only while a fan is open, and then got a stale, empty copy in the built app
     var iconFrames: [Int: CGRect] = [:]
     private(set) var previews: [Int: CGImage]
@@ -74,6 +88,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     private func show(_ slot: Int?, because reason: String, pin: Bool = false) {
         stay()
         if slot != open {
+            cancelTyped()
             cardCursor = nil
             zone = nil
             if let slot, let entry = apps[slot] { loadPreviews(of: entry) }
@@ -84,6 +99,8 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     }
 
     func hover(app slot: Int) {
+        // while searching, the match decides what is open, not a resting pointer
+        if !query.isEmpty { return }
         appCursor = slot
         stay()
         if open == slot { return }
@@ -135,15 +152,28 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
 
     func pick(_ window: Window, of app: NSRunningApplication) {
         // switch while we are still the active app, so macOS lets us hand over focus
-        switchTo(window, of: app)
+        switcher(window, app)
         close("card picked")
     }
 
+    /// Also what Esc does: one step back at a time.
     func clickBackground() {
-        if open != nil { show(nil, because: "background click or Esc") } else { close("background click or Esc") }
+        if !typed.isEmpty {
+            cancelTyped()
+            cardCursor = nil
+        } else if searching {
+            searching = false
+            query = ""
+            found = []
+        } else if open != nil {
+            show(nil, because: "background click or Esc")
+        } else {
+            close("background click or Esc")
+        }
     }
 
     private func close(_ reason: String) {
+        cancelTyped()
         log("grid closed: \(reason)")
         dismiss()
     }
@@ -151,7 +181,9 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     func escape() { clickBackground() }
 
     func confirm() {
-        if let entry = openApp, let i = cardCursor, let window = entry.seats[i] {
+        if !typed.isEmpty {
+            openTyped()
+        } else if let entry = openApp, let i = cardCursor, let window = entry.seats[i] {
             pick(window, of: entry.app)
         } else if let slot = open ?? appCursor {
             choose(app: slot)
@@ -172,19 +204,171 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
         }
     }
 
-    /// True when the key was ours.
-    func key(_ code: UInt16) -> Bool {
+    /// True when the key was ours. `text` is what the key types on the current keyboard layout.
+    func key(_ code: UInt16, text: String = "", isRepeat: Bool = false) -> Bool {
+        if code == 53 {
+            escape()
+            return true
+        }
+        guard trusted else { return false }
         switch code {
-        case 53: escape()
-        case 36, 76: if trusted { confirm() } else { return false }
-        case 123: move(.left)
-        case 124: move(.right)
-        case 125: move(.down)
-        case 126: move(.up)
-        default: return false
+        case 36, 76:
+            if !searching { confirm() } else if !query.isEmpty { openHit() }
+        case 123: if !searching { move(.left) }
+        case 124: if !searching { move(.right) }
+        case 125: if searching { nextHit(1) } else { move(.down) }
+        case 126: if searching { nextHit(-1) } else { move(.up) }
+        default:
+            if searching { return edit(code, text) }
+            if code == 49 {
+                if !isRepeat { startLooking() }
+            } else if text == "/" {
+                show(nil, because: "search started")
+                searching = true
+            } else if let slot = letterPlace(text) {
+                cancelTyped()
+                if !isRepeat, apps.indices.contains(slot) { choose(app: slot) }
+            } else if text.count == 1, text.first?.isASCII == true, text.first?.isNumber == true {
+                // only for cards that were chosen: ones that merely open under the pointer take no numbers
+                if !isRepeat, pinned { type(digit: text) }
+            } else {
+                return false
+            }
         }
         return true
     }
+
+    /// Letting go of Space.
+    func keyUp(_ code: UInt16) {
+        if code == 49 {
+            looking = nil
+            largePreview = nil
+        }
+    }
+
+    // shortcut: search takes typed characters only (no paste, caret or input-method composing); use a TextField if needed.
+    private func edit(_ code: UInt16, _ text: String) -> Bool {
+        if code == 51 {
+            search(String(query.dropLast()))
+        } else if !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value >= 32 && !(0xF700...0xF8FF).contains($0.value) && $0.value != 127 }) {
+            search(query + text)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private func matching() -> [(slot: Int, seat: Int)] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return apps.indices.flatMap { slot -> [(slot: Int, seat: Int)] in
+            guard let entry = apps[slot] else { return [] }
+            return entry.seats.indices.compactMap { seat in
+                guard let window = entry.seats[seat], matches(query, "\(entry.name) \(window.title)") else { return nil }
+                return (slot, seat)
+            }
+        }
+    }
+
+    private func search(_ text: String) {
+        query = text
+        found = matching()
+        hit = 0
+        showHit()
+    }
+
+    private func nextHit(_ by: Int) {
+        let count = found.count
+        if count > 0 { hit = (hit + by + count) % count }
+        showHit()
+    }
+
+    private func showHit() {
+        let list = found
+        guard list.indices.contains(hit) else { return show(nil, because: "no search match") }
+        appCursor = list[hit].slot
+        show(list[hit].slot, because: "search match", pin: true)
+        cardCursor = list[hit].seat
+    }
+
+    private func openHit() {
+        let list = found
+        guard list.indices.contains(hit), let entry = apps[list[hit].slot], let window = entry.seats[list[hit].seat] else { return }
+        pick(window, of: entry.app)
+    }
+
+    private func type(digit: String) {
+        guard let entry = openApp else { return }
+        typing?.cancel()
+        typed += digit
+        let numbers = entry.seats.indices.filter { entry.seats[$0] != nil }.map { $0 + 1 }
+        cardCursor = numbers.first { String($0) == typed }.map { $0 - 1 }
+        if !longer(typed, numbers) { return openTyped() }
+        // its own task: the hover timers are cancelled whenever the pointer moves
+        typing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            if !Task.isCancelled { self?.openTyped() }
+        }
+    }
+
+    private func openTyped() {
+        let number = Int(typed)
+        cancelTyped()
+        guard let entry = openApp, let number, entry.seats.indices.contains(number - 1),
+              let window = entry.seats[number - 1] else { return }
+        pick(window, of: entry.app)
+    }
+
+    /// Also for when the grid goes out of sight: a number must not switch windows later, behind the user's back.
+    func cancelTyped() {
+        typing?.cancel()
+        typed = ""
+    }
+
+    private func startLooking() {
+        guard let entry = openApp, let seat = cardCursor, let window = entry.seats[seat] else { return }
+        looking = (entry, seat)
+        largePreview = previews[window.id]
+        // a sharper picture just for this look; it is not kept
+        Task { [weak self] in
+            await capturePreviews(of: [window], app: entry.id, longestSide: 1600) { id, image in
+                if let self, let now = self.looking, now.app.seats[now.seat]?.id == id { self.largePreview = image }
+            }
+        }
+    }
+
+    /// While searching or typing a number the highlight shows what Return opens, so the pointer leaves it alone.
+    func point(atCard seat: Int) {
+        stay()
+        if query.isEmpty && typed.isEmpty { cardCursor = seat }
+    }
+
+    /// What can be done now, shown at the bottom of the screen.
+    var hint: String {
+        if searching {
+            if query.isEmpty { return "Search: type part of an app name or window title. Esc leaves search." }
+            let count = found.count
+            return count == 0 ? "“\(query)”: no windows match. Esc clears."
+                : "“\(query)”: match \(hit + 1) of \(count). Return opens it, up and down arrows change match, Esc clears."
+        }
+        if let entry = openApp, !typed.isEmpty {
+            let exact = cardCursor.map { ", or press Return for window \($0 + 1)" } ?? ""
+            return "\(entry.name): \(typed)… type the next digit\(exact)."
+        }
+        if let entry = openApp, pinned {
+            return "\(entry.name): press a window number, hold Space for a large preview, or Esc to go back."
+        }
+        return "Letters pick an app in grid order (A is the first). / searches, Space previews a card, arrows and Return work, Esc closes."
+    }
+
+    /// True for a card that a search or half-typed number has ruled out.
+    func dimmed(app: pid_t, seat: Int) -> Bool {
+        if !typed.isEmpty { return !String(seat + 1).hasPrefix(typed) }
+        if !query.isEmpty { return !found.contains { apps[$0.slot]?.id == app && $0.seat == seat } }
+        return false
+    }
+
+    /// True for an app with no window that fits the search.
+    func dimmed(slot: Int) -> Bool { !query.isEmpty && !found.contains { $0.slot == slot } }
 }
 
 /// shortcut: blurs whatever is behind the grid, open windows included. The desktop picture alone could not be
@@ -223,10 +407,19 @@ struct GridView: View {
                             FanView(model: model, entry: entry, icon: frame, screen: screen).id(entry.id)
                         }
                     }
-                    Text("Arrow keys move, Return opens, Esc goes back or closes.")
-                        .font(.system(size: 12.5))
+                    Text(model.hint)
+                        .font(.system(size: model.searching ? 16 : 12.5, weight: model.searching ? .semibold : .regular))
+                        .lineLimit(1)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(.black.opacity(model.searching ? 0.8 : 0), in: Capsule())
+                        .frame(maxWidth: screen.width - 40)
                         .position(x: screen.width / 2, y: screen.height - 24)
                         .allowsHitTesting(false)
+                        // read out as a search or a half-typed number changes it
+                        .onChange(of: model.hint) { _, hint in
+                            if model.searching || !model.typed.isEmpty { AccessibilityNotification.Announcement(hint).post() }
+                        }
+                    if let look = model.looking { LookView(model: model, entry: look.app, seat: look.seat, screen: screen) }
                 } else {
                     permission
                 }
@@ -313,6 +506,7 @@ struct GridView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opacity(model.dimmed(slot: slot) ? 0.2 : 1)
         .onHover { inside in if inside { model.hover(app: slot) } else { model.leave(app: slot) } }
         .accessibilityLabel(count > 0 ? "\(entry.name), \(counted(count, "window"))"
                                       : "\(entry.name), no windows seen yet, opens the app")
@@ -376,9 +570,12 @@ private struct SeatView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // darkened, not see-through, so titles behind do not smear into it
+            .brightness(model.dimmed(app: entry.id, seat: index) ? -0.2 : 0)
+            .saturation(model.dimmed(app: entry.id, seat: index) ? 0.3 : 1)
             .help(window.title)
             .onHover { inside in
-                if inside { model.stay(); model.cardCursor = index }
+                if inside { model.point(atCard: index) }
             }
             .accessibilityLabel("\(entry.name): \(window.title), window \(index + 1)\(state.isEmpty ? "" : ", \(state)")")
         } else {
@@ -389,6 +586,33 @@ private struct SeatView: View {
                 .rotationEffect(.degrees(tilt))
                 .onHover { inside in if inside { model.stay() } }
                 .accessibilityLabel("Empty seat \(index + 1)")
+        }
+    }
+}
+
+/// One window shown large. The pointer passes through, so the card underneath stays the chosen one.
+private struct LookView: View {
+    let model: GridModel
+    let entry: AppWindows
+    let seat: Int
+    let screen: CGSize
+
+    var body: some View {
+        if let window = entry.seats[seat] {
+            ZStack {
+                Color.black.opacity(0.65)
+                VStack(spacing: 14) {
+                    if let image = model.largePreview {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    } else {
+                        AppImage(app: entry.app, size: 128)
+                    }
+                    Text("\(entry.name): \(window.title)").font(.system(size: 17, weight: .semibold)).lineLimit(2)
+                }
+                .frame(maxWidth: min(900, screen.width * 0.8), maxHeight: screen.height * 0.75)
+                .fixedSize(horizontal: false, vertical: model.largePreview == nil)
+            }
+            .allowsHitTesting(false)
         }
     }
 }

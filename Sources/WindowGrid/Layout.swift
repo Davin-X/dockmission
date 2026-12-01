@@ -36,6 +36,23 @@ func placeHand(icon: CGRect, spots: [CGPoint], card: CGSize, screen: CGSize) -> 
 /// The icon, its cards and everything between them: the pointer may roam here without closing the cards.
 func hoverZone(icon: CGRect, cards: CGRect) -> CGRect { icon.union(cards).insetBy(dx: -24, dy: -24) }
 
+/// Every typed word must appear in the app name or window title.
+func matches(_ query: String, _ text: String) -> Bool {
+    query.split(separator: " ").allSatisfy { text.localizedStandardContains($0) }
+}
+
+/// Whether another digit could still reach a different window, so typing is worth waiting for.
+func longer(_ digits: String, _ numbers: [Int]) -> Bool {
+    numbers.contains { String($0) != digits && String($0).hasPrefix(digits) }
+}
+
+/// A is the first place in the grid. Empty places keep their letter, so a quit app moves nobody's.
+// shortcut: A-Z reach 26 places; search covers the rest, add two-letter keys if that is not enough.
+func letterPlace(_ text: String) -> Int? {
+    guard text.count == 1, let c = text.lowercased().first?.asciiValue, (97...122).contains(c) else { return nil }
+    return Int(c) - 97
+}
+
 enum Arrow { case left, right, up, down }
 
 /// The next occupied place for an arrow key. Empty places are skipped; with nowhere to go it stays put.

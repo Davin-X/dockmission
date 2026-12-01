@@ -2,10 +2,15 @@
 
 A Mission Control alternative where every window keeps its seat. Working name.
 
-Steps 1 and 2: swipe up with three fingers, or press ⌃⌥G, to cover the screen with your apps. Hover an app (or click it) to see its windows,
+Swipe up with three fingers, or press ⌃⌥G, to cover the screen with your apps. Hover an app (or click it) to see its windows,
 as a fan for up to 7 seats and a still grid from 8. Click a window to bring it up. Arrow keys move,
 Return opens, Esc goes back or closes.
 
+- Letters pick an app in grid order (A is the first place, gaps included), like clicking its icon. Then type a
+  window number. Numbers work on chosen cards (letter, click or keys), not on ones opened by hovering.
+- Press / to search app names and window titles. Windows that do not match are dimmed, never moved. Return
+  opens the match, up and down arrows change it, Esc clears.
+- Hold Space to see the pointed-at or selected window large.
 - Closing a window leaves its seat empty. The app's next new window takes the first empty seat, else the end.
   A window's number is its seat, so it stays the same while the window is open.
 - Apps start in alphabetical order, then keep their places. A quit app leaves a gap that a new app can take.
@@ -25,7 +30,7 @@ Security); quit and reopen it after granting. Pictures are taken when you visit 
 the grid opens; they stay in memory and are never saved. Without access, or for
 a window that cannot be told apart from another, the card shows the app icon and title.
 
-Next (step 3): search, letter and number keys, hold Space. The design mockup is `design/index.html`.
+The design mockup is `design/index.html`.
 
 ## Layout
 
@@ -33,6 +38,8 @@ Next (step 3): search, letter and number keys, hold Space. The design mockup is 
 - `Sources/WindowGrid/Windows.swift`: listing, seats, switching, log
 - `Sources/WindowGrid/Grid.swift`: the screen (apps, fan, grid, keyboard)
 - `Sources/WindowGrid/Layout.swift`: card placement and arrow-key rules
+- `Sources/WindowGrid/Previews.swift`: window pictures for the cards and the large preview
+- `Sources/WindowGrid/Stall.swift`: records what the app was doing when it stops responding
 - `Sources/WindowGrid/Swipe.swift`: three-finger swipe up (private framework)
 
 ## Build and run
@@ -61,6 +68,9 @@ WindowGrid from the Accessibility list and add it again. To avoid that, once per
 The certificate stays in your keychain and is only for local builds, not for giving the app to others.
 
 Log (app names and result codes, no window titles): `~/Library/Logs/WindowGrid.log`
+
+If the app stops responding for over a second, the log says so and `~/Library/Logs/WindowGrid-stall.txt`
+records what the code was doing (latest time only).
 
 ## Tests
 

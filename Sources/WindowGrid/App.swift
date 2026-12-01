@@ -4,13 +4,15 @@ import SwiftUI
 
 /// A borderless panel refuses the keyboard unless told otherwise.
 final class GridPanel: NSPanel {
-    var onKey: ((UInt16) -> Bool)?
+    var onKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
 
     // taken here because the SwiftUI scroll views would otherwise use the arrow keys
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-           onKey?(event.keyCode) == true { return }
+        // every key up gets through, so Space let go with ⌘ held still ends the large preview
+        if event.type == .keyDown && event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+            || event.type == .keyUp,
+           onKey?(event) == true { return }
         super.sendEvent(event)
     }
 }
@@ -18,6 +20,7 @@ final class GridPanel: NSPanel {
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var hotKey: EventHotKeyRef?
+    private weak var current: GridModel?
     private lazy var panel: GridPanel = {
         let panel = GridPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.title = "WindowGrid"
@@ -47,13 +50,18 @@ final class GridPanel: NSPanel {
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         // for the pictures on the cards; macOS prompts only the first time, and cards work without it
         let pictures = CGRequestScreenCaptureAccess()
+        watchStalls(stalled: {
+            log("stall: not responding, saving WindowGrid-stall.txt")
+            saveSample()
+        }, recovered: { log("stall: responding again after \(String(format: "%.1f", $0)) s") })
         log("launch: hotkey \(registered), swipe \(swipes), accessibility \(trusted), screen recording \(pictures)")
         // remember windows while their desktop is showing; macOS stops listing them once you leave
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             log("app lost front, grid hides if open")
+            MainActor.assumeIsolated { self?.current?.cancelTyped() }
         }
         desktopChanged()
     }
@@ -95,6 +103,7 @@ final class GridPanel: NSPanel {
     func toggle() {
         if panel.isVisible && NSApp.isActive {
             log("grid closed: shortcut")
+            current?.cancelTyped()
             panel.orderOut(nil)
         } else { show() }
     }
@@ -113,7 +122,14 @@ final class GridPanel: NSPanel {
         let model = GridModel(trusted: trusted, apps: trusted ? listWindows() : []) { [weak self] in
             self?.panel.orderOut(nil)
         }
-        panel.onKey = { model.key($0) }
+        panel.onKey = { event in
+            if event.type == .keyUp {
+                model.keyUp(event.keyCode)
+                return false
+            }
+            return model.key(event.keyCode, text: event.characters ?? "", isRepeat: event.isARepeat)
+        }
+        current = model
         panel.contentView = NSHostingView(rootView: GridView(model: model))
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
