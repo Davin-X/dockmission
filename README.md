@@ -63,7 +63,7 @@ Needs **macOS 14+**, on Apple silicon or Intel. There are two ways to get Dockmi
 
 ### Install from the zip
 
-1. Get `Dockmission-<version>.zip`: no download is published yet, so build it with `scripts/release.sh` or ask someone who has.
+1. Download `Dockmission-<version>.zip` from the [latest release](https://github.com/Davin-X/dockmission/releases/latest).
 2. Double-click the zip, then drag `Dockmission.app` into **Applications**.
 3. Open it. The app is not notarized (Apple's malware check), so macOS blocks it the first time. Click **Done**, not **Move to Bin**.
 4. Allow it, once:
@@ -179,6 +179,16 @@ scripts/release.sh   # tests, then builds Dockmission-<version>.zip for Apple si
 ```
 
 Tag each release with its version, such as `v0.2.0`: the update check ignores any other form. Publish it as a normal release: the check does not see drafts or pre-releases. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
+
+## Feedback
+
+Dockmission is early, and reports of what does and does not work are welcome: [open an issue](https://github.com/Davin-X/dockmission/issues/new). It helps to say:
+
+- your macOS version and Mac model, and which trackpad you use
+- whether installing and the permissions went smoothly
+- whether the shortcut, the swipe and the Dock cards work, and anything slow or odd
+
+For a bug, `~/Library/Logs/Dockmission.log` usually shows what happened. It names the apps you run, so read it before attaching it.
 
 ## License
 
