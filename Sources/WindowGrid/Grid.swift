@@ -28,7 +28,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
 /// One showing of the grid: what is listed, which app's cards are open and where the highlight is.
 @MainActor @Observable final class GridModel {
     let trusted: Bool
-    let apps: [AppWindows?]
+    private(set) var apps: [AppWindows?]
     private(set) var open: Int?
     private(set) var appCursor: Int?
     var cardCursor: Int?
@@ -53,6 +53,10 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     /// The window shown large while Space is held.
     private(set) var looking: (app: AppWindows, seat: Int)?
     private(set) var largePreview: CGImage?
+    /// Resting the pointer on a card shows its window large, as holding Space does; moving on takes it away.
+    @ObservationIgnored private var resting: Task<Void, Never>?
+    @ObservationIgnored private var lastPoint = CGPoint.zero
+    private(set) var restedAt: CGPoint?
     // not view @State: the body reads these only while a fan is open, and then got a stale, empty copy in the built app
     var iconFrames: [Int: CGRect] = [:]
     private(set) var previews: [Int: CGImage]
@@ -132,6 +136,8 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
 
     /// Judged by position, because enter and leave events of single cards let them vanish on the way there.
     func pointer(at point: CGPoint) {
+        lastPoint = point
+        if let rested = restedAt, hypot(point.x - rested.x, point.y - rested.y) > 14 { endRest() }
         guard !pinned, let zone else { return }
         if zone.contains(point) {
             closing?.cancel()
@@ -167,6 +173,22 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
         switcher(window, app)
         handedOver = true
         close("card picked")
+    }
+
+    /// Closes or minimises a window, then draws that app's cards again from what it now lists. A closed window's seat
+    /// is closed up, as an empty card is of no use to someone who just closed it.
+    func act(on window: Window, of app: NSRunningApplication, closing: Bool) {
+        let code = closing ? closeWindow(window) : minimiseWindow(window)
+        log("grid: \(closing ? "close" : "minimise") \(app.localizedName ?? "?") window \(window.id): code \(code.rawValue)")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.6))
+            guard let self, let slot = apps.firstIndex(where: { $0?.id == app.processIdentifier }) else { return }
+            let entry = app.isTerminated ? nil : listWindows(of: app, compact: closing)
+            apps[slot] = entry
+            guard let entry else { return show(nil, because: "no windows left") }
+            // still there: most likely the app is asking about unsaved work, so bring that question into view
+            if closing, let still = entry.windows.first(where: { $0.id == window.id && $0.here }) { pick(still, of: app) }
+        }
     }
 
     /// Also what Esc does: one step back at a time.
@@ -212,7 +234,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
             stay()
             pinned = true
             cardCursor = step(from: cardCursor, arrow,
-                              columns: isWall(entry.seats.count) ? wallColumns(screenWidth) : entry.seats.count,
+                              columns: wallPerRow(entry.seats.count),
                               occupied: entry.seats.map { $0 != nil }, withinRow: true)
         } else {
             timer?.cancel()
@@ -345,8 +367,9 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
         looking = (entry, seat)
         largePreview = previews[window.id]
         // a sharper picture just for this look; it is not kept
+        let side: CGFloat = restedAt == nil ? 1600 : 1100
         Task { [weak self] in
-            await capturePreviews(of: [window], app: entry.id, longestSide: 1600) { id, image in
+            await capturePreviews(of: [window], app: entry.id, longestSide: side) { id, image in
                 if let self, let now = self.looking, now.app.seats[now.seat]?.id == id { self.largePreview = image }
             }
         }
@@ -355,7 +378,23 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     /// While searching or typing a number the highlight shows what Return opens, so the pointer leaves it alone.
     func point(atCard seat: Int) {
         stay()
-        if query.isEmpty && typed.isEmpty { cardCursor = seat }
+        guard query.isEmpty && typed.isEmpty else { return }
+        cardCursor = seat
+        endRest()
+        resting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.7))
+            guard let self, !Task.isCancelled, cardCursor == seat, looking == nil else { return }
+            restedAt = lastPoint
+            startLooking()
+        }
+    }
+
+    private func endRest() {
+        resting?.cancel()
+        guard restedAt != nil else { return }
+        restedAt = nil
+        looking = nil
+        largePreview = nil
     }
 
     /// What can be done now, shown at the bottom of the screen.
@@ -416,9 +455,7 @@ struct GridView: View {
                         .opacity(model.open == nil ? 1 : 0.3)
                         .animation(.easeOut(duration: 0.18), value: model.open)
                     if let slot = model.open, let entry = model.openApp {
-                        if isWall(entry.seats.count) {
-                            WallView(model: model, entry: entry, icon: model.iconFrames[slot], screen: screen).id(entry.id)
-                        } else if let frame = model.iconFrames[slot] {
+                        if let frame = model.iconFrames[slot] {
                             // the id is out here so that each app's cards start closed and bloom again
                             FanView(model: model, entry: entry, icon: frame, screen: screen).id(entry.id)
                         }
@@ -567,6 +604,29 @@ private struct SeatView: View {
     var lifts = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The round buttons show only on the chosen card, and move with it as it lifts.
+    private func controls(_ window: Window, picked: Bool) -> some View {
+        func button(_ symbol: String, _ colour: Color, _ label: String, closing: Bool) -> some View {
+            Button { model.act(on: window, of: entry.app, closing: closing) } label: {
+                Image(systemName: symbol).font(.system(size: 10, weight: .heavy)).foregroundStyle(.black.opacity(0.75))
+                    .frame(width: 20, height: 20).background(colour, in: Circle()).shadow(color: .black.opacity(0.6), radius: 3)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain).help(label).accessibilityLabel(label)
+        }
+        return HStack(spacing: 6) {
+            if !window.minimized { button("minus", Color(red: 1, green: 0.74, blue: 0.18), "Minimise \(window.title)", closing: false) }
+            button("xmark", Color(red: 1, green: 0.37, blue: 0.34), "Close \(window.title)", closing: true)
+        }
+        .padding(6)
+        .opacity(picked ? 1 : 0)
+        // an unseen button must never close a window
+        .allowsHitTesting(picked)
+        .rotationEffect(.degrees(picked && lifts ? 0 : tilt))
+        .scaleEffect(picked ? (lifts ? 1.07 : 1.03) : 1)
+        .offset(y: picked && lifts ? -12 : 0)
+    }
+
     var body: some View {
         if let window = entry.seats[index] {
             let picked = model.cardCursor == index
@@ -612,6 +672,7 @@ private struct SeatView: View {
             }
             .buttonStyle(.plain)
             // darkened, not see-through, so titles behind do not smear into it
+            .overlay(alignment: .topTrailing) { controls(window, picked: picked) }
             .brightness(model.dimmed(app: entry.id, seat: index) ? -0.2 : 0)
             .saturation(model.dimmed(app: entry.id, seat: index) ? 0.3 : 1)
             .help(window.title)
@@ -637,9 +698,26 @@ private struct LookView: View {
     let entry: AppWindows
     let seat: Int
     let screen: CGSize
+    private var medium: Bool { model.restedAt != nil }
 
     var body: some View {
-        if let window = entry.seats[seat] {
+        if let window = entry.seats[seat], medium, let zone = model.zone {
+            let frame = lookFrame(avoiding: zone, screen: screen)
+            VStack(spacing: 8) {
+                if let image = model.largePreview {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                } else {
+                    AppImage(app: entry.app, size: 96)
+                }
+                Text("\(entry.name): \(window.title)").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            }
+            .padding(12)
+            .frame(width: frame.width, height: frame.height)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .shadow(radius: 20)
+            .position(x: frame.midX, y: frame.midY)
+            .allowsHitTesting(false)
+        } else if let window = entry.seats[seat] {
             ZStack {
                 Color.black.opacity(0.65)
                 VStack(spacing: 14) {
@@ -664,18 +742,42 @@ private struct FanView: View {
     let icon: CGRect
     let screen: CGSize
     @State private var bloomed = false
+    @State private var all = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let seats = entry.seats.count
+        let total = entry.seats.count
+        // past 14 windows the last place is a "+ more" card, until it is clicked or a hidden window is chosen
+        let capped = total > 14 && !all
+        let seats = capped ? 14 : total
         let card = seats == 1 ? CGSize(width: 200, height: 180) : CGSize(width: 122, height: 156)
-        let spots = (0..<seats).map { fanSpot($0, of: seats) }
+        // many windows make more rows, each one a hand like the others
+        let perRow = wallPerRow(seats), rows = (seats + perRow - 1) / perRow
+        let spacing = fanSpacing(seats: perRow, cardWidth: card.width, screenWidth: screen.width)
+        let spots = (0..<seats).map { i -> (x: CGFloat, y: CGFloat, tilt: Double) in
+            let row = i / perRow
+            let spot = fanSpot(i % perRow, of: min(perRow, seats - row * perRow), spacing: spacing)
+            return (spot.x, spot.y + (CGFloat(row) - CGFloat(rows - 1) / 2) * (card.height + 24), spot.tilt)
+        }
         let hand = placeHand(icon: icon, spots: spots.map { CGPoint(x: $0.x, y: $0.y) }, card: card, screen: screen)
-        ZStack {
+        func setZone() {
+            let cards = spots.map { spot in
+                CGRect(x: hand.origin.x + (spot.x - card.width / 2) * hand.scale, y: hand.origin.y + (spot.y - card.height / 2) * hand.scale,
+                       width: card.width * hand.scale, height: card.height * hand.scale)
+            }
+            model.zone = hoverZone(icon: icon, cards: cards.dropFirst().reduce(cards[0]) { $0.union($1) })
+        }
+        return ZStack {
             // the app stays lit on its icon; the pointer passes through to the real one
             AppImage(app: entry.app, size: icon.width).position(x: icon.midX, y: icon.midY).allowsHitTesting(false)
             ForEach(0..<seats, id: \.self) { i in
-                SeatView(model: model, entry: entry, index: i, tilt: spots[i].tilt, lifts: true)
+                Group {
+                    if capped && i == 13 {
+                        MoreCard(count: total - 13).onTapGesture { all = true }
+                    } else {
+                        SeatView(model: model, entry: entry, index: i, tilt: spots[i].tilt, lifts: true)
+                    }
+                }
                     .frame(width: card.width, height: card.height)
                     // each card grows out of the icon, one just after the other
                     .scaleEffect(hand.scale * (bloomed ? 1 : 0.2))
@@ -686,74 +788,22 @@ private struct FanView: View {
                     .zIndex(model.cardCursor == i ? 1 : 0)
             }
         }
-        .onAppear {
-            let cards = spots.map { spot in
-                CGRect(x: hand.origin.x + (spot.x - card.width / 2) * hand.scale, y: hand.origin.y + (spot.y - card.height / 2) * hand.scale,
-                       width: card.width * hand.scale, height: card.height * hand.scale)
-            }
-            model.zone = hoverZone(icon: icon, cards: cards.dropFirst().reduce(cards[0]) { $0.union($1) })
-            bloomed = true
-        }
+        .onAppear { setZone(); bloomed = true }
+        .onChange(of: all) { _, _ in setZone() }
+        .onChange(of: model.cardCursor) { _, seat in if let seat, seat >= 13 { all = true } }
     }
 }
 
-private struct WallView: View {
-    let model: GridModel
-    let entry: AppWindows
-    let icon: CGRect?
-    let screen: CGSize
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private struct MoreCard: View {
+    let count: Int
 
     var body: some View {
-        let columns = wallColumns(screen.width)
-        let rows = (entry.seats.count + columns - 1) / columns
-        let width = CGFloat(columns) * 200 + CGFloat(columns - 1) * 14 + 36
-        // the top edge is fixed, so a new row never moves the cards above it
-        let top = max(12, screen.height / 2 - 300)
-        let height = min(CGFloat(rows) * 182 + 68, screen.height - top - 48)  // room for the hint line below
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                AppImage(app: entry.app, size: 24)
-                Text("\(entry.name)  ·  \(counted(entry.windows.count, "window"))").font(.system(size: 16, weight: .semibold))
-            }
-            .padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
-            ScrollViewReader { scroll in
-                // shortcut: past 3 rows on a small screen the grid scrolls; add paging or filtering if that is common
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(200), spacing: 14), count: columns), spacing: 16) {
-                        ForEach(entry.seats.indices, id: \.self) { i in
-                            SeatView(model: model, entry: entry, index: i).frame(height: 166).id(i)
-                                // each card settles in just after the one before
-                                .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 14)
-                                .animation(reduceMotion ? nil : .easeOut(duration: 0.3).delay(min(Double(i) * 0.025, 0.35)), value: shown)
-                        }
-                    }
-                    .padding(EdgeInsets(top: 12, leading: 18, bottom: 18, trailing: 18))
-                }
-                .onChange(of: model.cardCursor) { _, i in
-                    if let i { scroll.scrollTo(i) }
-                }
-            }
-        }
-        .frame(width: width, height: height)
-        .background {
-            RoundedRectangle(cornerRadius: 22).fill(.ultraThinMaterial)
-            RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.08).opacity(0.78))
-        }
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
-        .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
-        .contentShape(Rectangle())
-        .onTapGesture {}
-        .onHover { inside in if inside { model.stay() } }
-        .onAppear {
-            let wall = CGRect(x: (screen.width - width) / 2, y: top, width: width, height: height)
-            model.zone = hoverZone(icon: icon ?? wall, cards: wall)
-            shown = true
-        }
-        .scaleEffect(shown ? 1 : 1.02)
-        .opacity(shown ? 1 : 0)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: shown)
-        .position(x: screen.width / 2, y: top + height / 2)
+        Text("+\(count) more").font(.system(size: 18, weight: .semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.3)))
+            .contentShape(Rectangle())
+            .accessibilityLabel("\(count) more windows, show all")
+            .accessibilityAddTraits(.isButton)
     }
 }
