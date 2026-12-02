@@ -9,6 +9,8 @@
 Swipe up with three or four fingers (or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>) and see every app and window at once; swipe down to close.
 Point at an app in the Dock and its windows pop up above the icon.
 
+[**Website**](https://davin-x.github.io/apps/dockmission/) · [**Download**](https://github.com/Davin-X/dockmission/releases/latest)
+
 [![CI](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-orange?logo=swift)
