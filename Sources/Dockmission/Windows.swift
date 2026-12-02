@@ -57,7 +57,7 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 
 /// In memory only: titles are private and are not saved to disk.
 @MainActor private var memory: [pid_t: [Window?]] = [:]
-// shortcut: window and app seats start over when WindowGrid restarts; save app places by bundle id if that annoys.
+// shortcut: window and app seats start over when Dockmission restarts; save app places by bundle id if that annoys.
 @MainActor private var appSeats: [pid_t?] = []
 @MainActor private var nextID = 0
 
@@ -67,9 +67,14 @@ struct Reading {
     let records: Int
     let live: [Window]
     let error: AXError
+    /// Remembered windows that are not listed and no longer exist, so the main thread need not ask each one.
+    let gone: [AXUIElement]
+    /// When the read began: a reading older than one already merged is stale.
+    let began: TimeInterval
 }
 
-func readWindows(of app: NSRunningApplication, records: Int, patient: Bool) -> Reading {
+func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, remembered: [AXUIElement] = []) -> Reading {
+    let began = ProcessInfo.processInfo.systemUptime
     let name = app.localizedName ?? "?"
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(axApp, 0.3)
@@ -89,28 +94,46 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool) -> R
         return Window(id: 0, title: title.isEmpty ? "(untitled)" : title,
                       minimized: attribute(element, kAXMinimizedAttribute) as? Bool ?? false, element: element)
     }
-    return Reading(app: app, records: records, live: live, error: error)
+    // a failed list says nothing about its windows, and asking each one would stall again
+    let gone = error != .success ? [] : remembered.filter { old in
+        guard !live.contains(where: { CFEqual($0.element, old) }) else { return false }
+        var role: CFTypeRef?
+        return AXUIElementCopyAttributeValue(old, kAXRoleAttribute as CFString, &role) == .invalidUIElement
+    }
+    return Reading(app: app, records: records, live: live, error: error, gone: gone, began: began)
 }
 
 /// One app's windows, kept in their seats. Nil when it has nothing to show.
 /// `compact` closes up the empty seats, which moves later windows one place earlier.
 @MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false, patient: Bool = true) -> AppWindows? {
-    merge(readWindows(of: app, records: records, patient: patient), compact: compact)
+    merge(read(app, records: records, patient: patient), compact: compact)
 }
 
+/// The windows remembered for an app, to be checked for existence by the read.
+@MainActor func remembered(_ app: NSRunningApplication) -> [AXUIElement] { memory[app.processIdentifier]?.compactMap { $0?.element } ?? [] }
+
+@MainActor private func read(_ app: NSRunningApplication, records: Int, patient: Bool) -> Reading {
+    readWindows(of: app, records: records, patient: patient, remembered: remembered(app))
+}
+
+@MainActor private var lastMerged: [pid_t: TimeInterval] = [:]
+
 @MainActor func merge(_ reading: Reading, compact: Bool = false) -> AppWindows? {
-    let app = reading.app, records = reading.records, live = reading.live, error = reading.error
+    let app = reading.app, records = reading.records, live = reading.live
     let pid = app.processIdentifier
     let name = app.localizedName ?? "?"
+    // a slower read that began before one already merged would undo it
+    if reading.began < lastMerged[pid] ?? 0 {
+        let seats = memory[pid] ?? []
+        let extra = max(0, records - seats.compactMap { $0 }.count)
+        return seats.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: seats, extra: extra)
+    }
+    lastMerged[pid] = reading.began
     let known = memory[pid]?.compactMap { $0 } ?? []
     let merged = reseat(memory[pid] ?? [], live, same: { CFEqual($0.element, $1.element) }) { old in
         var saved = old
         saved.here = false
-        // a failed list says nothing about its windows, and asking each one would stall again
-        if error != .success { return saved }
-        var role: CFTypeRef?
-        let state = AXUIElementCopyAttributeValue(old.element, kAXRoleAttribute as CFString, &role)
-        return state == .invalidUIElement ? nil : saved
+        return reading.gone.contains { CFEqual($0, old.element) } ? nil : saved
     }
     // a window keeps the id it was first given
     var seats = merged.map { seat -> Window? in
@@ -134,14 +157,18 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool) -> R
 /// The apps with windows, in the order they were first seen.
 @MainActor func listWindows(patient: Bool = true) -> [AppWindows?] {
     let (apps, records) = runningApps()
-    return combine(apps.map { readWindows(of: $0, records: records[$0.processIdentifier] ?? 0, patient: patient) }, apps: apps)
+    return combine(apps.map { read($0, records: records[$0.processIdentifier] ?? 0, patient: patient) }, apps: apps)
 }
 
 /// Same, but the slow Accessibility reads happen off the main thread, one app at a time in parallel.
 @MainActor func listWindowsInBackground() async -> [AppWindows?] {
     let (apps, records) = runningApps()
+    let known = Dictionary(uniqueKeysWithValues: apps.map { ($0.processIdentifier, remembered($0)) })
     let readings = await withTaskGroup(of: Reading.self) { group in
-        for app in apps { group.addTask { readWindows(of: app, records: records[app.processIdentifier] ?? 0, patient: false) } }
+        for app in apps {
+            let seen = known[app.processIdentifier] ?? []
+            group.addTask { readWindows(of: app, records: records[app.processIdentifier] ?? 0, patient: false, remembered: seen) }
+        }
         return await group.reduce(into: []) { $0.append($1) }
     }
     return combine(readings, apps: apps)
@@ -156,6 +183,7 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool) -> R
 @MainActor private func combine(_ readings: [Reading], apps: [NSRunningApplication]) -> [AppWindows?] {
     let started = Date()
     memory = memory.filter { pid, _ in apps.contains { $0.processIdentifier == pid } }
+    lastMerged = lastMerged.filter { pid, _ in memory[pid] != nil }
     let found = readings.compactMap { merge($0) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     // alphabetical the first time, then each app keeps its place until it quits
@@ -215,10 +243,10 @@ private let logQueue = DispatchQueue(label: "log")
 /// App names and result codes only. Window titles are private and are never logged.
 func log(_ message: String) {
     // tests run outside the app, and their lines would bury the real ones
-    guard Bundle.main.bundleIdentifier == "local.windowgrid" else { return }
+    guard Bundle.main.bundleIdentifier == "local.dockmission" else { return }
     logQueue.async {
         append("\(Date().ISO8601Format()) \(message)\n",
-               to: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/WindowGrid.log"))
+               to: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Dockmission.log"))
     }
 }
 

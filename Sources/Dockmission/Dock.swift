@@ -44,10 +44,10 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
     private var cardHeard = false
     private var peeking: Task<Void, Never>?
     private var enlarged: CardRest?
-    private lazy var panel = Self.floating("WindowGrid Dock previews")
+    private lazy var panel = Self.floating("Dockmission Dock previews")
     /// The large view of one window. Clicks pass through it.
     private lazy var peek: NSPanel = {
-        let peek = Self.floating("WindowGrid Dock large preview")
+        let peek = Self.floating("Dockmission Dock large preview")
         peek.ignoresMouseEvents = true
         return peek
     }()

@@ -137,7 +137,7 @@ struct SettingsView: View {
                 Toggle("Three-finger swipe up", isOn: $swipe).disabled(!model.swipeAvailable)
                 caption(model.swipeAvailable
                     ? "In Trackpad settings, three-finger swipe up must not already do something."
-                    : "No trackpad was found when WindowGrid started.")
+                    : "No trackpad was found when Dockmission started.")
             }
             Section("Dock") {
                 Toggle("Show window cards over Dock icons", isOn: $dockCards)
@@ -151,10 +151,10 @@ struct SettingsView: View {
                 permission("Accessibility", granted: model.accessibility, pane: "Accessibility",
                            why: "Needed to list and switch windows.")
                 permission("Screen Recording", granted: model.screenRecording, pane: "ScreenCapture",
-                           why: "Optional, for window pictures. Quit and reopen WindowGrid after allowing it.")
+                           why: "Optional, for window pictures. Quit and reopen Dockmission after allowing it.")
             }
             Section("General") {
-                Toggle("Open WindowGrid at login",
+                Toggle("Open Dockmission at login",
                        isOn: Binding(get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },
                                      set: { model.setLaunchAtLogin($0) }))
                 if model.loginStatus == .requiresApproval {
@@ -165,7 +165,7 @@ struct SettingsView: View {
                 if let note = model.loginNote { caption(note) }
                 LabeledContent {
                     Button("Show in Finder") {
-                        let logs = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/WindowGrid.log")
+                        let logs = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Dockmission.log")
                         NSWorkspace.shared.activateFileViewerSelecting([logs])
                     }
                     .accessibilityLabel("Show the log in Finder")
@@ -199,7 +199,7 @@ struct SettingsView: View {
     private let model: SettingsModel
     private lazy var window: NSWindow = {
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "WindowGrid Settings"
+        window.title = "Dockmission Settings"
         window.contentViewController = NSHostingController(rootView: SettingsView(model: model))
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace]

@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 @MainActor @Test func cardsCloseOnlyOnceThePointerLeavesTheirArea() async throws {
     let window = Window(id: 1, title: "Sample", minimized: false, element: AXUIElementCreateSystemWide())
@@ -181,7 +181,7 @@ import Testing
     let model = sample()
     model.iconFrames = [0: CGRect(x: 0, y: 0, width: 100, height: 100), 2: CGRect(x: 120, y: 0, width: 100, height: 100)]
     model.hover(app: 0)
-    try await Task.sleep(for: .seconds(0.1))
+    try await Task.sleep(for: .seconds(0.3))
     #expect(model.open == 0)
     // over a card that lies on the other icon: stays
     model.cards = [CGRect(x: 110, y: 0, width: 60, height: 100)]

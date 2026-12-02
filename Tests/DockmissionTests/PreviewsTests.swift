@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 @Test func aWindowIsMatchedOnlyWhenSure() {
     let full = CGRect(x: 0, y: 33, width: 1470, height: 923)

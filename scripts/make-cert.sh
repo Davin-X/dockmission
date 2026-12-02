@@ -1,10 +1,10 @@
 #!/bin/sh
-# Run once per Mac: adds a local "WindowGrid Dev" code-signing certificate to your login keychain,
-# so macOS can keep WindowGrid's Accessibility permission across rebuilds. Not for giving the app to others.
+# Run once per Mac: adds a local "Dockmission Dev" code-signing certificate to your login keychain,
+# so macOS can keep Dockmission's Accessibility permission across rebuilds. Not for giving the app to others.
 # --dry-run makes the certificate and throws it away without touching the keychain.
 set -eu
-if security find-identity -p codesigning | grep -q '"WindowGrid Dev"'; then
-  echo '"WindowGrid Dev" is already there.'
+if security find-identity -p codesigning | grep -q '"Dockmission Dev"'; then
+  echo '"Dockmission Dev" is already there.'
   exit 0
 fi
 umask 077
@@ -18,7 +18,7 @@ distinguished_name = name
 x509_extensions = signing
 prompt = no
 [name]
-CN = WindowGrid Dev
+CN = Dockmission Dev
 [signing]
 basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
@@ -31,9 +31,9 @@ fi
 keychain="$HOME/Library/Keychains/login.keychain-db"
 security import "$tmp/key.pem" -k "$keychain" -T /usr/bin/codesign
 security import "$tmp/cert.pem" -k "$keychain"
-if security find-identity -p codesigning | grep -q '"WindowGrid Dev"'; then
+if security find-identity -p codesigning | grep -q '"Dockmission Dev"'; then
   echo 'Done. Now run scripts/dev.sh'
 else
-  echo 'Imported, but macOS does not list "WindowGrid Dev" as a signing identity.' >&2
+  echo 'Imported, but macOS does not list "Dockmission Dev" as a signing identity.' >&2
   exit 1
 fi
