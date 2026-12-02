@@ -78,7 +78,6 @@ struct GridView: View {
             .onContinuousHover(coordinateSpace: .named("screen")) { phase in
                 if case .active(let point) = phase { model.pointer(at: point) }
             }
-            .onAppear { model.screenWidth = screen.width }
             // clear of the menu bar and the notch
             .overlay(alignment: .bottomTrailing) { settingsButton.padding(16) }
         }
@@ -228,11 +227,13 @@ struct GridView: View {
     .accessibilityHidden(true)
 }
 
-@MainActor private var tints: [pid_t: Color] = [:]
+@MainActor private var tints: [String: Color] = [:]
 
 /// The average colour of an app's icon, to tint a card that has no picture yet.
 @MainActor private func appTint(_ app: NSRunningApplication) -> Color {
-    if let known = tints[app.processIdentifier] { return known }
+    // by app, not by process, so relaunches do not pile up
+    let key = app.bundleIdentifier ?? app.localizedName ?? ""
+    if let known = tints[key] { return known }
     var pixel = [UInt8](repeating: 0, count: 4)
     var tint = Color(white: 0.3)
     if let image = app.icon?.cgImage(forProposedRect: nil, context: nil, hints: nil),
@@ -243,7 +244,7 @@ struct GridView: View {
         let alpha = max(1, Double(pixel[3]))
         tint = Color(red: Double(pixel[0]) / alpha, green: Double(pixel[1]) / alpha, blue: Double(pixel[2]) / alpha)
     }
-    tints[app.processIdentifier] = tint
+    tints[key] = tint
     return tint
 }
 
@@ -404,14 +405,11 @@ private struct FanView: View {
     let icon: CGRect
     let screen: CGSize
     @State private var bloomed = false
-    @State private var all = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let total = entry.seats.count
-        // past 14 windows the last place is a "+ more" card, until it is clicked or a hidden window is chosen
-        let capped = total > 14 && !all
-        let seats = capped ? 14 : total
+        let seats = model.fanPlaces(entry)
+        let capped = seats < entry.seats.count
         let card = seats == 1 ? CGSize(width: 200, height: 180) : CGSize(width: 122, height: 156)
         // many windows make more rows, each one a hand like the others
         let perRow = wallPerRow(seats), rows = (seats + perRow - 1) / perRow
@@ -435,8 +433,8 @@ private struct FanView: View {
             AppImage(app: entry.app, size: icon.width * 0.267).position(x: icon.midX, y: icon.maxY - icon.width * 0.133).allowsHitTesting(false)
             ForEach(0..<seats, id: \.self) { i in
                 Group {
-                    if capped && i == 13 {
-                        MoreCard(count: total - 13).onTapGesture { all = true }
+                    if capped && i == seats - 1 {
+                        MoreCard(count: entry.seats.dropFirst(i).compactMap { $0 }.count).onTapGesture { model.showsAll = true }
                     } else {
                         SeatView(model: model, entry: entry, index: i, tilt: spots[i].tilt, lifts: true)
                     }
@@ -452,8 +450,7 @@ private struct FanView: View {
             }
         }
         .onAppear { setZone(); bloomed = true }
-        .onChange(of: all) { _, _ in setZone() }
-        .onChange(of: model.cardCursor) { _, seat in if let seat, seat >= 13 { all = true } }
+        .onChange(of: model.showsAll) { _, _ in setZone() }
     }
 }
 

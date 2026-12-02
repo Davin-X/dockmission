@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 
 struct Window: Identifiable {
     let id: Int
@@ -14,8 +14,8 @@ struct AppWindows: Identifiable {
     let app: NSRunningApplication
     /// One entry per seat, nil when empty. A window's number is its seat index + 1.
     let seats: [Window?]
-    /// Window records macOS reports beyond the ones we can switch to.
-    let extra: Int
+    /// The app did not answer, so this is only what was remembered: no proof that a window is still there.
+    var unread = false
     var windows: [Window] { seats.compactMap { $0 } }
     var id: pid_t { app.processIdentifier }
     var name: String { app.localizedName ?? "Unknown app" }
@@ -87,9 +87,9 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
     }
     if error != .success { log("list \(name): AX error \(error.rawValue)") }
     let live = (value as? [AXUIElement] ?? []).compactMap { element -> Window? in
+        AXUIElementSetMessagingTimeout(element, 0.3)
         let kind = attribute(element, kAXSubroleAttribute) as? String
         guard kind == kAXStandardWindowSubrole || kind == kAXDialogSubrole else { return nil }
-        AXUIElementSetMessagingTimeout(element, 0.3)
         let title = attribute(element, kAXTitleAttribute) as? String ?? ""
         return Window(id: 0, title: title.isEmpty ? "(untitled)" : title,
                       minimized: attribute(element, kAXMinimizedAttribute) as? Bool ?? false, element: element)
@@ -104,9 +104,9 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 }
 
 /// One app's windows, kept in their seats. Nil when it has nothing to show.
-/// `compact` closes up the empty seats, which moves later windows one place earlier.
-@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false, patient: Bool = true) -> AppWindows? {
-    merge(read(app, records: records, patient: patient), compact: compact)
+/// Once the window `closed` is gone the empty seats close up, which moves later windows earlier.
+@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, closed: Int? = nil, patient: Bool = true) -> AppWindows? {
+    merge(read(app, records: records, patient: patient), closed: closed)
 }
 
 /// The windows remembered for an app, to be checked for existence by the read.
@@ -118,15 +118,14 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 
 @MainActor private var lastMerged: [pid_t: TimeInterval] = [:]
 
-@MainActor func merge(_ reading: Reading, compact: Bool = false) -> AppWindows? {
+@MainActor func merge(_ reading: Reading, closed: Int? = nil) -> AppWindows? {
     let app = reading.app, records = reading.records, live = reading.live
     let pid = app.processIdentifier
     let name = app.localizedName ?? "?"
-    // a slower read that began before one already merged would undo it
-    if reading.began < lastMerged[pid] ?? 0 {
+    // a failed read says nothing about the windows, and a slower one that began before one already merged would undo it
+    if reading.error != .success || reading.began < lastMerged[pid] ?? 0 {
         let seats = memory[pid] ?? []
-        let extra = max(0, records - seats.compactMap { $0 }.count)
-        return seats.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: seats, extra: extra)
+        return seats.isEmpty && records == 0 ? nil : AppWindows(app: app, seats: seats, unread: reading.error != .success)
     }
     lastMerged[pid] = reading.began
     let known = memory[pid]?.compactMap { $0 } ?? []
@@ -146,21 +145,16 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
         return Window(id: nextID, title: window.title, minimized: window.minimized, element: window.element)
     }
     let windows = seats.compactMap { $0 }
-    if compact { seats = windows }
+    if let closed, !windows.contains(where: { $0.id == closed }) { seats = windows }
     // an app with no windows left starts over with fresh seats
     memory[pid] = windows.isEmpty ? nil : seats
     let extra = max(0, records - windows.count)
     log("list \(name): live \(live.count), remembered \(windows.filter { !$0.here }.count), merged \(windows.count), \(extra) other records")
-    return windows.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: windows.isEmpty ? [] : seats, extra: extra)
+    return windows.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: windows.isEmpty ? [] : seats)
 }
 
-/// The apps with windows, in the order they were first seen.
-@MainActor func listWindows(patient: Bool = true) -> [AppWindows?] {
-    let (apps, records) = runningApps()
-    return combine(apps.map { read($0, records: records[$0.processIdentifier] ?? 0, patient: patient) }, apps: apps)
-}
-
-/// Same, but the slow Accessibility reads happen off the main thread, one app at a time in parallel.
+/// The apps with windows, in the order they were first seen. The slow Accessibility reads happen off the main
+/// thread, all apps in parallel, with no second try for a slow one: what is remembered of it shows instead.
 @MainActor func listWindowsInBackground() async -> [AppWindows?] {
     let (apps, records) = runningApps()
     let known = Dictionary(uniqueKeysWithValues: apps.map { ($0.processIdentifier, remembered($0)) })
@@ -171,7 +165,7 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
         }
         return await group.reduce(into: []) { $0.append($1) }
     }
-    return combine(readings, apps: apps)
+    return combine(readings)
 }
 
 @MainActor private func runningApps() -> ([NSRunningApplication], [pid_t: Int]) {
@@ -180,15 +174,17 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
         .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }, records)
 }
 
-@MainActor private func combine(_ readings: [Reading], apps: [NSRunningApplication]) -> [AppWindows?] {
+@MainActor private func combine(_ readings: [Reading]) -> [AppWindows?] {
     let started = Date()
-    memory = memory.filter { pid, _ in apps.contains { $0.processIdentifier == pid } }
+    // asked afresh: an app launched during a slow read must not lose what a newer one remembered
+    let alive = Set(NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.map(\.processIdentifier))
+    memory = memory.filter { alive.contains($0.key) }
     lastMerged = lastMerged.filter { pid, _ in memory[pid] != nil }
     let found = readings.compactMap { merge($0) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     // alphabetical the first time, then each app keeps its place until it quits
-    appSeats = reseat(appSeats, found.map(\.id), same: ==) { pid in apps.contains { $0.processIdentifier == pid } ? pid : nil }
-    log("listed \(apps.count) apps, merged in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+    appSeats = reseat(appSeats, found.map(\.id), same: ==) { pid in alive.contains(pid) ? pid : nil }
+    log("listed \(readings.count) apps, merged in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     // each app keeps its order, but places of apps with nothing to show close up, so no gaps
     return appSeats.compactMap { pid in found.first { $0.id == pid } }.map { Optional($0) }
 }
@@ -211,7 +207,8 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
     let name = app.localizedName ?? "?"
     log("switch \(name) window \(window.id): codes \(codes.map(\.rawValue)), activate \(activated)")
     // long enough for the desktop-switch animation to finish
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+    // off the main thread: an app that has just hung would otherwise hold us up for a log line
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { @Sendable in
         let focused = attribute(axApp, kAXFocusedWindowAttribute).map { CFEqual($0, window.element) } ?? false
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
         let listed = (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []).contains { CFEqual($0, window.element) }
