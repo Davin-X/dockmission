@@ -243,7 +243,7 @@ private let logQueue = DispatchQueue(label: "log")
 /// App names and result codes only. Window titles are private and are never logged.
 func log(_ message: String) {
     // tests run outside the app, and their lines would bury the real ones
-    guard Bundle.main.bundleIdentifier == "local.dockmission" else { return }
+    guard Bundle.main.bundleIdentifier == "io.github.davin-x.dockmission" else { return }
     logQueue.async {
         append("\(Date().ISO8601Format()) \(message)\n",
                to: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Dockmission.log"))
