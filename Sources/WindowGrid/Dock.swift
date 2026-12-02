@@ -39,6 +39,8 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
     private var shown: (model: GridModel, entry: AppWindows, icon: CGRect, zone: CGRect)?
     private var cards: [Int: CGRect] = [:]
     private var pointed: Int?
+    /// Set by clicking "+ more": the scrolling list of every window, until the cards close.
+    private var expanded = false
     private var cardHeard = false
     private var peeking: Task<Void, Never>?
     private var enlarged: CardRest?
@@ -173,9 +175,18 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         stopWatching()
         let model = GridModel(trusted: true, apps: [entry]) { [weak self] in self?.hide("card picked") }
         let columns = dockColumns(entry.windows.count, width: site.screen.width)
-        let place = dockPanelFrame(item: spot, size: dockPanelSize(count: entry.windows.count, columns: columns),
+        let count = entry.windows.count
+        // past 14 windows the last card of the hand reads "+ more", and opens the full list
+        let capped = count > dockHandMost && !expanded
+        let hand = count <= dockHandMost || capped ? dockHand(count: capped ? dockHandMost : count, screenWidth: site.screen.width) : nil
+        let place = dockPanelFrame(item: spot, size: hand?.size ?? dockPanelSize(count: count, columns: columns),
                                    mainHeight: main.frame.height, screen: site.screen, edge: site.edge)
-        let view = AnyView(DockCards(model: model, entry: entry, columns: columns,
+        let view = AnyView(DockCards(model: model, entry: entry, columns: columns, hand: hand?.spots, more: capped ? count - (dockHandMost - 1) : 0,
+                                     expand: { [weak self] in
+                                         guard let self, let now = shown else { return }
+                                         expanded = true
+                                         present(now.entry, icon: now.icon, keeping: now.zone)
+                                     },
                                      close: { [weak self] in self?.close($0) },
                                      minimise: { [weak self] in self?.minimise($0) },
                                      placed: { [weak self] in self?.cards[$0] = $1 }).id(UUID()))
@@ -257,7 +268,10 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
                 if outside == 3 { self?.hide("pointer at \(Int(at.x)),\(Int(at.y)) left \(zone.integral)") }
                 // card places count down from the panel's top
                 let inPanel = CGPoint(x: at.x - panelFrame.minX, y: panelFrame.maxY - at.y)
-                self?.point(at: panelFrame.contains(at) ? self?.cards.first { $0.value.contains(inPanel) }?.key : nil,
+                // cards overlap: the one already pointed at keeps it, else the one on top
+                let under = self?.cards.filter { $0.value.contains(inPanel) }.keys
+                let seat = under.flatMap { $0.contains(self?.pointed ?? -1) ? self?.pointed : $0.max() }
+                self?.point(at: panelFrame.contains(at) ? seat : nil,
                             panelFrame: panelFrame)
             }
         }
@@ -335,6 +349,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         stopWatching()
         shown = nil
         hovered = nil
+        expanded = false
         guard panel.isVisible else { return }
         let remove: @MainActor () -> Void = { [weak self] in
             // new cards may have opened while these faded

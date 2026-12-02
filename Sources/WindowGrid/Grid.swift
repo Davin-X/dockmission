@@ -794,13 +794,14 @@ private struct FanView: View {
     }
 }
 
-private struct MoreCard: View {
+struct MoreCard: View {
     let count: Int
 
     var body: some View {
         Text("+\(count) more").font(.system(size: 18, weight: .semibold))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(white: 0.22), in: RoundedRectangle(cornerRadius: 12))
+            .shadow(color: .black.opacity(0.4), radius: 5, y: 2)
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.3)))
             .contentShape(Rectangle())
             .accessibilityLabel("\(count) more windows, show all")

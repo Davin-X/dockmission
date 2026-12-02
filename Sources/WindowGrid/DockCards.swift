@@ -6,6 +6,11 @@ struct DockCards: View {
     let model: GridModel
     let entry: AppWindows
     let columns: Int
+    /// Each card's centre and tilt when they are fanned out; nil for the scrolling grid.
+    let hand: [(center: CGPoint, tilt: Double)]?
+    /// Windows left out of the hand, shown as a last "+ more" card; 0 when all are there.
+    let more: Int
+    let expand: () -> Void
     let close: (Window) -> Void
     let minimise: (Window) -> Void
     /// Where a card is, from the panel's top left.
@@ -13,6 +18,35 @@ struct DockCards: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        if let hand { fan(hand) } else { grid }
+    }
+
+    private func fan(_ hand: [(center: CGPoint, tilt: Double)]) -> some View {
+        let all = entry.seats.indices.filter { entry.seats[$0] != nil }
+        let shown = more > 0 ? Array(all.prefix(hand.count - 1)) : all
+        return ZStack(alignment: .topLeading) {
+            if more > 0 {
+                Button(action: expand) { MoreCard(count: more) }
+                    .buttonStyle(.plain)
+                    .frame(width: dockCard.width, height: dockCard.height)
+                    .rotationEffect(.degrees(hand[hand.count - 1].tilt))
+                    .position(hand[hand.count - 1].center)
+            }
+            ForEach(Array(shown.enumerated()), id: \.element) { place, seat in
+                if let window = entry.seats[seat] {
+                    let picked = model.cardCursor == seat
+                    card(window, seat: seat)
+                        .rotationEffect(.degrees(picked ? 0 : hand[place].tilt))
+                        .position(hand[place].center)
+                        .zIndex(picked ? 1 : 0)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(.named("dock"))
+    }
+
+    private var grid: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(entry.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(height: 18)
             ScrollView {
@@ -61,6 +95,8 @@ struct DockCards: View {
             .padding(5)
             .frame(width: dockCard.width, height: dockCard.height)
             .background(picked ? pickBlue : Color(white: 0.2), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.18)))
+            .shadow(color: .black.opacity(0.4), radius: 5, y: 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
