@@ -3,7 +3,7 @@ import Testing
 @testable import WindowGrid
 
 @Test func fanInRowsOfSevenAtMost() {
-    #expect(wallPerRow(7) == 7 && wallPerRow(8) == 4 && wallPerRow(18) == 6 && wallPerRow(15) == 5 && wallPerRow(20) == 7 && wallPerRow(22) == 6)
+    #expect(wallPerRow(7) == 7 && wallPerRow(8) == 4 && wallPerRow(18) == 6 && wallPerRow(15) == 5 && wallPerRow(20) == 7 && wallPerRow(22) == 6 && wallPerRow(0) == 0)
     #expect(fanSpot(0, of: 1).x == 0)
     #expect(fanSpot(0, of: 2).x == -fanSpot(1, of: 2).x)
     #expect(fanSpot(0, of: 5).x < fanSpot(1, of: 5).x)

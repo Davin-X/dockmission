@@ -63,15 +63,15 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 
 /// One app's windows, kept in their seats. Nil when it has nothing to show.
 /// `compact` closes up the empty seats, which moves later windows one place earlier.
-@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false) -> AppWindows? {
+@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false, patient: Bool = true) -> AppWindows? {
     let pid = app.processIdentifier
     let name = app.localizedName ?? "?"
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(axApp, 0.3)
     var value: CFTypeRef?
     var error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
-    if error == .cannotComplete {
-        // a slow app gets one longer try
+    if error == .cannotComplete && patient {
+        // a slow app gets one longer try, unless this is a background scan
         AXUIElementSetMessagingTimeout(axApp, 1)
         error = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
     }
@@ -115,13 +115,13 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 
 // shortcut: reads apps one by one on the main thread, so each hung app adds about 1 s; move off it if opening lags.
 /// The apps with windows, in the order they were first seen.
-@MainActor func listWindows() -> [AppWindows?] {
+@MainActor func listWindows(patient: Bool = true) -> [AppWindows?] {
     let started = Date()
     let records = windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])
     let apps = NSWorkspace.shared.runningApplications
         .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }
     memory = memory.filter { pid, _ in apps.contains { $0.processIdentifier == pid } }
-    let found = apps.compactMap { listWindows(of: $0, records: records[$0.processIdentifier] ?? 0) }
+    let found = apps.compactMap { listWindows(of: $0, records: records[$0.processIdentifier] ?? 0, patient: patient) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     // alphabetical the first time, then each app keeps its place until it quits
     appSeats = reseat(appSeats, found.map(\.id), same: ==) { pid in apps.contains { $0.processIdentifier == pid } ? pid : nil }
@@ -182,7 +182,7 @@ private let logQueue = DispatchQueue(label: "log")
 func log(_ message: String) {
     // tests run outside the app, and their lines would bury the real ones
     guard Bundle.main.bundleIdentifier == "local.windowgrid" else { return }
-    logQueue.sync {
+    logQueue.async {
         append("\(Date().ISO8601Format()) \(message)\n",
                to: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/WindowGrid.log"))
     }

@@ -71,7 +71,7 @@ final class GridPanel: NSPanel {
         // remember windows while their desktop is showing; macOS stops listing them once you leave
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        center.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             log("app lost front, grid hides if open")
             MainActor.assumeIsolated {
@@ -140,13 +140,30 @@ final class GridPanel: NSPanel {
         perform(#selector(scan), with: nil, afterDelay: 0.3)
     }
 
+    /// Only the app now in front is listed: a full scan on every app switch would stall on any hung app.
+    @objc private func appActivated() {
+        hideUnlessScreenshot()
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(scanFront), object: nil)
+        perform(#selector(scanFront), with: nil, afterDelay: 0.3)
+    }
+
+    @objc private func scanFront() {
+        if panel.isVisible && NSApp.isActive { return }
+        guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app.activationPolicy == .regular,
+              app.processIdentifier != getpid() else { return }
+        dock.attach()
+        if let entry = listWindows(of: app, records: windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])[app.processIdentifier] ?? 0) {
+            Task { await rememberPreviews(of: entry) }
+        }
+    }
+
     @objc private func scan() {
         // opening the grid has just scanned, and scanning again would stall its animation
         if panel.isVisible && NSApp.isActive { return }
         guard AXIsProcessTrusted() else { return }
         // again on every change: the Dock may have restarted, or access may only just have been granted
         dock.attach()
-        let apps = listWindows()
+        let apps = listWindows(patient: false)
         // also here, for those who only use the Dock cards and never open the grid
         forgetPreviews(allBut: apps)
         // picture the app being visited now, so its cards are ready the next time the grid opens
