@@ -6,7 +6,7 @@
 
 **Mission Control where every window keeps its seat.**
 
-Swipe up with three or four fingers (or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>) and see every app and window at once.
+Swipe up with three or four fingers (or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>) and see every app and window at once; swipe down to close.
 Point at an app in the Dock and its windows pop up above the icon.
 
 [![CI](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml)
@@ -108,6 +108,7 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 | Key / gesture | Does |
 |---|---|
 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd> or 3/4-finger swipe up | Open the grid (shortcut changeable in Settings) |
+| 3/4-finger swipe down | Close the grid |
 | Hover or click an app | Show its windows |
 | Click a window | Bring it up |
 | Letter, then number | Pick an app in grid order (`A` is the first place), then a window |
@@ -143,7 +144,7 @@ Sources/Dockmission/
   Layout.swift      card placement and arrow-key rules
   Settings.swift    the Settings window and saved choices
   HotKey.swift      the system-wide shortcut
-  Swipe.swift       trackpad swipe up (private framework)
+  Swipe.swift       trackpad swipes (private framework)
   Stall.swift       records what the app was doing when it stopped responding
 Tests/DockmissionTests/   unit tests
 scripts/                  dev.sh, build-app.sh, release.sh, make-cert.sh, make-icon.swift

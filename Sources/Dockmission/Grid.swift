@@ -48,7 +48,7 @@ struct GridView: View {
                 }
                 if model.trusted {
                     icons(screen: screen, iconSize: iconSize)
-                        .opacity(model.open == nil ? 1 : 0.3)
+                        .opacity(model.open == nil ? 1 : 0.6)
                         .animation(.easeOut(duration: 0.18), value: model.open)
                     if let slot = model.open, let entry = model.openApp {
                         if let frame = model.iconFrames[slot] {

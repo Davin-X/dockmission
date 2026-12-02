@@ -43,7 +43,7 @@ final class GridPanel: NSPanel {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let swipes = watchSwipes { [weak self] in MainActor.assumeIsolated { self?.swiped() } }
+        let swipes = watchSwipes { [weak self] swipe in MainActor.assumeIsolated { self?.swiped(swipe) } }
         settingsModel = SettingsModel(swipeAvailable: swipes,
                                       register: { [weak self] in self?.hotKey.register($0) ?? false },
                                       unregister: { [weak self] in self?.hotKey.unregister() },
@@ -221,10 +221,18 @@ final class GridPanel: NSPanel {
         previous.activate()
     }
 
-    private func swiped() {
-        if !Prefs.swipe || panel.isVisible && NSApp.isActive { return }
-        log("grid: asked for by swipe")
-        show()
+    /// Up opens the grid, down closes it; either does nothing when the grid is already that way.
+    private func swiped(_ swipe: Swipe) {
+        let open = panel.isVisible && NSApp.isActive
+        if !Prefs.swipe || open == (swipe == .up) { return }
+        if swipe == .up {
+            log("grid: asked for by swipe")
+            show()
+        } else {
+            log("grid closed: swipe")
+            current?.cancelTyped()
+            closeGrid(handBack: true)
+        }
     }
 
     @objc func show() {
