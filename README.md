@@ -55,16 +55,16 @@ Mission Control reshuffles your windows every time you open it. Dockmission does
 
 Needs **macOS 14+**, on Apple silicon or Intel. There are two ways to get Dockmission:
 
-| | Install from the zip | Build from source |
+| | Install the download | Build from source |
 |---|---|---|
 | **Xcode needed** | No | Yes (the Command Line Tools alone cannot build it) |
 | **First opening** | Blocked by macOS until you choose **Open Anyway** | Opens normally |
 | **Updating** | The menu bar menu says when there is a newer release: quit, then replace the app with it | `git pull`, then `scripts/dev.sh` |
 
-### Install from the zip
+### Install the download
 
-1. Get `Dockmission-<version>.zip`: no download is published yet, so build it with `scripts/release.sh` or ask someone who has.
-2. Double-click the zip, then drag `Dockmission.app` into **Applications**.
+1. Download `Dockmission-<version>.dmg` from the [latest release](https://github.com/Davin-X/dockmission/releases/latest).
+2. Open it and drag `Dockmission.app` onto **Applications** in the same window, then eject the disk image. (The `.zip` there holds the same app.)
 3. Open it. The app is not notarized (Apple's malware check), so macOS blocks it the first time. Click **Done**, not **Move to Bin**.
 4. Allow it, once:
    - **macOS 15 or later:** open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to the message about Dockmission, and confirm with your password or Touch ID.
@@ -163,7 +163,7 @@ scripts/dev.sh      # tests, build, restart. A failing test leaves the running a
 swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails on a SwiftUI macro)
 ```
 
-- GitHub Actions runs `scripts/release.sh` on pull requests and on `main`, and keeps the zip for 14 days. That zip is signed ad hoc, so macOS asks for the permissions again after installing it.
+- GitHub Actions runs `scripts/release.sh` on pull requests and on `main`, and keeps the disk image and zip for 14 days. That build is signed ad hoc, so macOS asks for the permissions again after installing it.
 - The version is set in `scripts/build-app.sh`. The icon is `assets/AppIcon.icns`, redrawn with `swift scripts/make-icon.swift` (the README logo `assets/icon.png` is a 256 px export of it).
 - `scripts/make-cert.sh` adds a `Dockmission Dev` certificate to your login keychain so builds get a stable signature and macOS keeps your permissions. If macOS asks whether `codesign` may use the key, enter your Mac password and choose **Always Allow**. It is for local builds only, not for giving the app to others.
 - Opening at login starts the copy of the app you switched it on from.
@@ -175,10 +175,20 @@ swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails
 ## Distribution
 
 ```bash
-scripts/release.sh   # tests, then builds Dockmission-<version>.zip for Apple silicon and Intel
+scripts/release.sh   # tests, then builds Dockmission-<version>.dmg and .zip for Apple silicon and Intel
 ```
 
 Tag each release with its version, such as `v0.2.0`: the update check ignores any other form. Publish it as a normal release: the check does not see drafts or pre-releases. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
+
+## Feedback
+
+Dockmission is early, and reports of what does and does not work are welcome: [open an issue](https://github.com/Davin-X/dockmission/issues/new). It helps to say:
+
+- your macOS version and Mac model, and which trackpad you use
+- whether installing and the permissions went smoothly
+- whether the shortcut, the swipe and the Dock cards work, and anything slow or odd
+
+For a bug, `~/Library/Logs/Dockmission.log` usually shows what happened. It names the apps you run, so read it before attaching it.
 
 ## License
 
