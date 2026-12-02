@@ -62,7 +62,8 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 @MainActor private var nextID = 0
 
 /// One app's windows, kept in their seats. Nil when it has nothing to show.
-@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0) -> AppWindows? {
+/// `compact` closes up the empty seats, which moves later windows one place earlier.
+@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false) -> AppWindows? {
     let pid = app.processIdentifier
     let name = app.localizedName ?? "?"
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
@@ -94,7 +95,7 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         return state == .invalidUIElement ? nil : saved
     }
     // a window keeps the id it was first given
-    let seats = merged.map { seat -> Window? in
+    var seats = merged.map { seat -> Window? in
         guard let window = seat else { return nil }
         if let old = known.first(where: { CFEqual($0.element, window.element) }) {
             return Window(id: old.id, title: window.title, minimized: window.minimized,
@@ -104,6 +105,7 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         return Window(id: nextID, title: window.title, minimized: window.minimized, element: window.element)
     }
     let windows = seats.compactMap { $0 }
+    if compact { seats = windows }
     // an app with no windows left starts over with fresh seats
     memory[pid] = windows.isEmpty ? nil : seats
     let extra = max(0, records - windows.count)
@@ -112,7 +114,7 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 }
 
 // shortcut: reads apps one by one on the main thread, so each hung app adds about 1 s; move off it if opening lags.
-/// One entry per app place, nil when that place is empty.
+/// The apps with windows, in the order they were first seen.
 @MainActor func listWindows() -> [AppWindows?] {
     let started = Date()
     let records = windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])
@@ -125,7 +127,8 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     appSeats = reseat(appSeats, found.map(\.id), same: ==) { pid in apps.contains { $0.processIdentifier == pid } ? pid : nil }
     // opening the grid waits for this, so it is the lag to watch
     log("listed \(apps.count) apps in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
-    return appSeats.map { pid in found.first { $0.id == pid } }
+    // each app keeps its order, but places of apps with nothing to show close up, so no gaps
+    return appSeats.compactMap { pid in found.first { $0.id == pid } }.map { Optional($0) }
 }
 
 /// Order matters: choose the window before activating, or the app brings up its previous one.

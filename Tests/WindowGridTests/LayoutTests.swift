@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import WindowGrid
 
-@Test func fanUpToSevenThenGrid() {
-    #expect(!isWall(7) && isWall(8))
-    #expect(wallColumns(1440) == 5 && wallColumns(600) == 2 && wallColumns(320) == 1)
+@Test func fanInRowsOfSevenAtMost() {
+    #expect(wallPerRow(7) == 7 && wallPerRow(8) == 4 && wallPerRow(18) == 6 && wallPerRow(15) == 5 && wallPerRow(20) == 7 && wallPerRow(22) == 6)
     #expect(fanSpot(0, of: 1).x == 0)
     #expect(fanSpot(0, of: 2).x == -fanSpot(1, of: 2).x)
     #expect(fanSpot(0, of: 5).x < fanSpot(1, of: 5).x)
@@ -129,4 +128,22 @@ import Testing
     let above = CGRect(x: 0, y: 956, width: 1920, height: 1080)
     let up = dockPanelFrame(item: CGRect(x: 900, y: -80, width: 60, height: 60), size: size, mainHeight: 956, screen: above)
     #expect(above.contains(up.panel))
+}
+
+@Test func crowdedCardsOverlapInsteadOfLeavingTheScreen() {
+    #expect(fanSpacing(seats: 7, cardWidth: 122, screenWidth: 1470) == 118)
+    let tight = fanSpacing(seats: 14, cardWidth: 122, screenWidth: 1470)
+    #expect(tight < 118 && 13 * tight + 122 <= 1410)
+    #expect(abs(fanSpot(0, of: 14, spacing: tight).tilt) < abs(fanSpot(0, of: 14).tilt))
+}
+
+@Test func aMediumLookStaysBesideTheCards() {
+    let screen = CGSize(width: 1470, height: 956)
+    let zone = CGRect(x: 300, y: 600, width: 800, height: 300)
+    let look = lookFrame(avoiding: zone, screen: screen)
+    #expect(!look.intersects(zone) && CGRect(origin: .zero, size: screen).contains(look))
+    // a wall taking most of the screen leaves the sides, and the look shrinks to fit
+    let wall = CGRect(x: 280, y: 12, width: 910, height: 880)
+    let side = lookFrame(avoiding: wall, screen: screen)
+    #expect(!side.intersects(wall) && side.width <= 520)
 }

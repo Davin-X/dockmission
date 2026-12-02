@@ -1,11 +1,10 @@
 import Foundation
 
-// Ported from design/index.html. Up to 7 seats are held like a hand, from 8 a still grid.
+// Ported from design/index.html. Windows are held like a hand, in rows of seven at most.
 // Empty seats count, so closing a window never switches the layout.
-func isWall(_ seats: Int) -> Bool { seats > 7 }
 
-/// Depends only on the screen width, so a new window never moves a card.
-func wallColumns(_ width: CGFloat) -> Int { max(1, min(5, Int((width - 50) / 214))) }
+/// Cards in each row of a hand: rows of seven at most, shared evenly, so 18 windows are three rows of six.
+func wallPerRow(_ seats: Int) -> Int { let rows = (seats + 6) / 7; return (seats + rows - 1) / max(1, rows) }
 
 /// Dock cards are all one size, mostly picture, so the panel never jumps when a picture arrives.
 let dockCard = CGSize(width: 168, height: 128)
@@ -28,6 +27,20 @@ func peekFrame(above panel: CGRect, screen: CGRect) -> CGRect {
     }
     let x = max(screen.minX + 8, min(panel.midX - width / 2, screen.maxX - width - 8))
     return CGRect(x: x, y: panel.maxY + 10, width: width, height: height)
+}
+
+/// Where a medium look goes in the grid (y down): beside the cards, never over them. Takes the side with the most room,
+/// shrinking to fit it.
+func lookFrame(avoiding zone: CGRect, screen: CGSize, size: CGSize = CGSize(width: 520, height: 380)) -> CGRect {
+    let gap: CGFloat = 8, hint: CGFloat = 40
+    let sides = [CGRect(x: 0, y: 0, width: screen.width, height: zone.minY - gap),
+                 CGRect(x: 0, y: zone.maxY + gap, width: screen.width, height: screen.height - zone.maxY - gap - hint),
+                 CGRect(x: 0, y: 0, width: zone.minX - gap, height: screen.height),
+                 CGRect(x: zone.maxX + gap, y: 0, width: screen.width - zone.maxX - gap, height: screen.height)]
+    func scale(_ r: CGRect) -> CGFloat { max(0, min(1, r.width / size.width, r.height / size.height)) }
+    let room = sides.max { scale($0) < scale($1) }!
+    let fit = CGSize(width: size.width * scale(room), height: size.height * scale(room))
+    return CGRect(x: room.midX - fit.width / 2, y: room.midY - fit.height / 2, width: fit.width, height: fit.height)
 }
 
 /// What resting on a Dock card does, chosen in Settings.
@@ -95,10 +108,15 @@ func dockPanelFrame(item: CGRect, size: CGSize, mainHeight: CGFloat, screen: CGR
     return (icon, CGRect(x: max(screen.minX + 8, x), y: y, width: width, height: height))
 }
 
-/// Window 1 on the left, evenly spaced, the ends dipping and tilting outward.
-func fanSpot(_ i: Int, of seats: Int) -> (x: CGFloat, y: CGFloat, tilt: Double) {
-    let k = CGFloat(i) - CGFloat(seats - 1) / 2
-    return (k * 118, k * k * 4.5, Double(k) * 3)
+/// How far apart fanned cards are: 118, less when that would not fit across the screen, so that they overlap.
+func fanSpacing(seats: Int, cardWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
+    seats < 2 ? 118 : max(30, min(118, (screenWidth - 60 - cardWidth) / CGFloat(seats - 1)))
+}
+
+/// Window 1 on the left, evenly spaced, the ends dipping and tilting outward; less so when crowded.
+func fanSpot(_ i: Int, of seats: Int, spacing: CGFloat = 118) -> (x: CGFloat, y: CGFloat, tilt: Double) {
+    let k = CGFloat(i) - CGFloat(seats - 1) / 2, ease = spacing / 118
+    return (k * spacing, k * k * 4.5 * ease, Double(k) * 3 * Double(ease))
 }
 
 /// The cards go above the app icon, else below, else wherever they fit; sideways they slide to stay on screen.
