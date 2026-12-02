@@ -4,7 +4,7 @@ import Foundation
 // Empty seats count, so closing a window never switches the layout.
 
 /// Cards in each row of a hand: rows of seven at most, shared evenly, so 18 windows are three rows of six.
-func wallPerRow(_ seats: Int) -> Int { let rows = (seats + 6) / 7; return (seats + rows - 1) / max(1, rows) }
+func wallPerRow(_ seats: Int) -> Int { let rows = max(1, (seats + 6) / 7); return (seats + rows - 1) / max(1, rows) }
 
 /// Dock cards are all one size, mostly picture, so the panel never jumps when a picture arrives.
 let dockCard = CGSize(width: 168, height: 128)
@@ -170,7 +170,7 @@ func longer(_ digits: String, _ numbers: [Int]) -> Bool {
     numbers.contains { String($0) != digits && String($0).hasPrefix(digits) }
 }
 
-/// A is the first place in the grid. Empty places keep their letter, so a quit app moves nobody's.
+/// A is the first place in the grid. Window places keep their letter when a window closes; app places close up when an app has no windows.
 // shortcut: A-Z reach 26 places; search covers the rest, add two-letter keys if that is not enough.
 func letterPlace(_ text: String) -> Int? {
     guard text.count == 1, let c = text.lowercased().first?.asciiValue, (97...122).contains(c) else { return nil }
