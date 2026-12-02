@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WindowGrid tile options</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #17171a; color: #e8e8ec; font: 14px -apple-system, system-ui, sans-serif; padding: 32px 40px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } p.sub { margin: 0 0 28px; color: #9a9aa3; }
+  section { margin-bottom: 34px; }
+  h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #9a9aa3; margin: 0 0 4px; }
+  .note { color: #8a8a93; font-size: 13px; margin: 0 0 12px; }
+  .row { display: flex; gap: 18px; background: #0f0f11; border-radius: 16px; padding: 26px 22px 18px; flex-wrap: wrap; }
+  .tile { width: 200px; text-align: center; cursor: default; }
+  .art { position: relative; width: 170px; height: 150px; margin: 0 auto; perspective: 700px; transition: transform .25s; }
+  .tile:hover .art { transform: translateY(-6px) scale(1.05); }
+  .name { margin-top: 10px; font-weight: 500; }
+  .badge { position: absolute; right: 6px; top: -4px; z-index: 9; background: #fff; color: #000; font: 700 12px system-ui; padding: 2px 7px; border-radius: 99px; }
+  .icon { position: absolute; left: 50%; width: 56px; height: 56px; margin-left: -28px; border-radius: 13px; z-index: 5;
+          box-shadow: 0 8px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.35); display: grid; place-items: center; font: 700 26px system-ui; color: #fff; }
+  .c1 { --c: #e4572e; } .c2 { --c: #2d7ff9; } .c3 { --c: #19b37a; }
+  .icon { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 100%, white 25%), var(--c)); }
+  .a { position: absolute; }
+
+  /* 1 BOOK STACK: spines seen from the front, each a different width, small twist, icon sits on top like a paperweight */
+  .book { left: 50%; height: 22px; border-radius: 4px; box-shadow: 0 4px 8px rgba(0,0,0,.45), inset 0 -3px 0 rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.25);
+          background: linear-gradient(90deg, color-mix(in srgb, var(--c) 70%, black), var(--c) 40%, color-mix(in srgb, var(--c) 70%, black)); }
+  .book::after { content: ""; position: absolute; inset: 7px 10px; border-top: 1px solid rgba(255,255,255,.5); border-bottom: 1px solid rgba(255,255,255,.5); opacity: .5; }
+  .b1 { width: 138px; margin-left: -69px; top: 112px; transform: rotate(-1deg); filter: hue-rotate(-12deg); }
+  .b2 { width: 120px; margin-left: -57px; top: 91px; transform: rotate(2deg); }
+  .b3 { width: 128px; margin-left: -66px; top: 70px; transform: rotate(-2.5deg); filter: hue-rotate(14deg); }
+  .t1 .icon { top: 8px; }
+
+  /* 2 LAYERED PLATES (like the picture): rounded slabs floating in depth, icon on the top plate */
+  .plate { left: 50%; width: 140px; height: 70px; margin-left: -70px; border-radius: 22px;
+           transform: rotateX(58deg); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 100%, white 30%), var(--c));
+           box-shadow: 0 6px 0 color-mix(in srgb, var(--c) 60%, black), 0 14px 18px rgba(0,0,0,.45); }
+  .p1 { top: 98px; opacity: .55; filter: saturate(.7); } .p2 { top: 76px; opacity: .8; } .p3 { top: 54px; }
+  .t2 .icon { top: 14px; }
+
+  /* 3 MISSION CONTROL ROW: real window thumbnails side by side in a shelf, icon centred in front */
+  .win { top: 42px; width: 70px; height: 92px; border-radius: 7px; border: 1px solid rgba(255,255,255,.28);
+         background: linear-gradient(180deg, color-mix(in srgb, var(--c) 45%, #1d1d22), #1a1a1e); box-shadow: 0 10px 18px rgba(0,0,0,.5); overflow: hidden; }
+  .win::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 12px; background: rgba(255,255,255,.1); }
+  .win::after { content: ""; position: absolute; left: 6px; top: 4px; width: 4px; height: 4px; border-radius: 9px; background: #ff5f57; box-shadow: 7px 0 #febc2e, 14px 0 #28c840; }
+  .w1 { left: 4px; transform: rotateY(32deg); } .w2 { left: 50%; margin-left: -35px; z-index: 2; top: 34px; } .w3 { right: 4px; transform: rotateY(-32deg); }
+  .t3 .icon { top: 84px; z-index: 6; width: 48px; height: 48px; margin-left: -24px; border-radius: 11px; font-size: 22px; }
+
+  /* 4 CASCADE: windows stepped diagonally up and to the right, icon on the front one */
+  .cas { width: 100px; height: 74px; border-radius: 8px; border: 1px solid rgba(255,255,255,.3);
+         background: linear-gradient(180deg, color-mix(in srgb, var(--c) 40%, #26262c), #1b1b20); box-shadow: 0 8px 14px rgba(0,0,0,.45); }
+  .cas::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 11px; background: rgba(255,255,255,.1); border-radius: 8px 8px 0 0; }
+  .k1 { left: 40px; top: 6px; opacity: .55; } .k2 { left: 26px; top: 30px; opacity: .8; } .k3 { left: 12px; top: 54px; }
+  .t4 .icon { left: 18px; margin-left: 0; top: 76px; }
+
+  /* 5 GLASS DECK: frosted cards tilted back in 3D, stacked with real depth */
+  .glass { left: 50%; width: 116px; height: 86px; margin-left: -58px; border-radius: 12px; border: 1px solid rgba(255,255,255,.35);
+           background: linear-gradient(160deg, rgba(255,255,255,.28), color-mix(in srgb, var(--c) 35%, transparent)); backdrop-filter: blur(6px);
+           box-shadow: 0 14px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.5); }
+  .g1 { top: 56px; transform: translateZ(-60px) rotateX(24deg); opacity: .6; }
+  .g2 { top: 52px; transform: translateZ(-28px) rotateX(24deg) translateY(10px); opacity: .85; }
+  .g3 { top: 50px; transform: rotateX(24deg) translateY(22px); }
+  .t5 .icon { top: 66px; }
+
+  /* 6 COVERFLOW FAN: centre card flat, others swing away like a rolodex; icon below, overlapping the front edge */
+  .cf { left: 50%; width: 72px; height: 96px; margin-left: -36px; top: 22px; border-radius: 9px; border: 1px solid rgba(255,255,255,.32);
+        background: linear-gradient(180deg, color-mix(in srgb, var(--c) 45%, #26262c), #19191d); box-shadow: 0 12px 20px rgba(0,0,0,.5); }
+  .cf::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 12px; background: rgba(255,255,255,.1); border-radius: 9px 9px 0 0; }
+  .f1 { transform: translateX(-58px) rotateY(55deg) scale(.9); } .f2 { transform: translateX(-30px) rotateY(40deg) scale(.95); }
+  .f3 { transform: translateZ(20px); z-index: 3; }
+  .f4 { transform: translateX(30px) rotateY(-40deg) scale(.95); } .f5 { transform: translateX(58px) rotateY(-55deg) scale(.9); }
+  .t6 .icon { top: 86px; width: 46px; height: 46px; margin-left: -23px; border-radius: 11px; font-size: 21px; z-index: 6; }
+</style>
+
+<h1>Tile options</h1>
+<p class="sub">Each shows three apps (1, 3 and 8 windows). Hover to see the lift. Tell me the number you like, or mix: "2's depth with 3's window shapes".</p>
+
+<script>
+const apps = [["Claude","c1","C",1],["Code","c2","V",3],["Terminal","c3","&gt;_",8]];
+const opts = [
+ ["1 · Book stack","Spines of different widths with a small twist, icon resting on top. Cosy, tactile, reads as 'a pile of things'.",
+   `<i class="a book b1"></i><i class="a book b2"></i><i class="a book b3"></i>`,"t1"],
+ ["2 · Floating plates","Your reference: rounded slabs hovering in depth, front one brightest. Clean and modern.",
+   `<i class="a plate p1"></i><i class="a plate p2"></i><i class="a plate p3"></i>`,"t2"],
+ ["3 · Mission Control shelf","Three windows on a shelf, the side ones angled in, with title-bar dots. The closest to Mission Control, but neater.",
+   `<i class="a win w1"></i><i class="a win w3"></i><i class="a win w2"></i>`,"t3"],
+ ["4 · Cascade","Windows stepped diagonally like a real desktop cascade, icon on the front one. Honest about 'these are windows'.",
+   `<i class="a cas k1"></i><i class="a cas k2"></i><i class="a cas k3"></i>`,"t4"],
+ ["5 · Glass deck","Frosted glass cards tilted back with real depth. Premium, soft, ties in with the blurred background.",
+   `<i class="a glass g1"></i><i class="a glass g2"></i><i class="a glass g3"></i>`,"t5"],
+ ["6 · Coverflow fan","Centre window faces you, the others swing away in 3D. A fan, but organised and symmetric.",
+   `<i class="a cf f1"></i><i class="a cf f2"></i><i class="a cf f4"></i><i class="a cf f5"></i><i class="a cf f3"></i>`,"t6"],
+];
+document.body.insertAdjacentHTML("beforeend", opts.map(([t,n,art,cls]) =>
+ `<section><h2>${t}</h2><p class="note">${n}</p><div class="row">` +
+ apps.map(([name,c,g,count]) => `<div class="tile ${c} ${cls}"><div class="art"><span class="badge">${count}</span>${art}<div class="icon">${g}</div></div><div class="name">${name}</div></div>`).join("") +
+ `</div></section>`).join(""));
+</script>

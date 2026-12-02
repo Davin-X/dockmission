@@ -504,7 +504,9 @@ struct GridView: View {
 
     private func icons(screen: CGSize, iconSize: CGFloat) -> some View {
         let width = min(200, screen.width / CGFloat(appColumns))
-        let height = max(96, min((screen.height - 200) / 4, 175), iconSize + 36)
+        // the shelf is 1.5 times the size wide, so this much leaves a clear gap between neighbours
+        let iconSize = min(iconSize, width * 0.6)
+        let height = max(96, min((screen.height - 200) / 4, 175), iconSize + 76)
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 0), count: appColumns), spacing: 0) {
@@ -535,7 +537,12 @@ struct GridView: View {
         let count = entry.windows.count
         return Button { model.choose(app: slot) } label: {
             VStack(spacing: 8) {
-                AppImage(app: entry.app, size: size)
+                ZStack(alignment: .bottom) {
+                    miniShelf(entry, model: model, size: size)
+                    AppImage(app: entry.app, size: size * 0.4)
+                        .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
+                }
+                .frame(width: size * 1.5, height: size * 1.0)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text("\(count)").font(.system(size: 13, weight: .bold, design: .rounded))
@@ -544,11 +551,11 @@ struct GridView: View {
                         }
                     }
                     // over the icon, so the label needs no extra room in the cell
-                    .overlay(alignment: .bottom) {
+                    .overlay(alignment: .top) {
                         if count == 0 {
                             Text("not seen yet").font(.system(size: 11, weight: .semibold)).fixedSize()
                                 .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(.black.opacity(0.75), in: Capsule())
+                                .background(.black.opacity(0.75), in: Capsule()).padding(.top, size * 0.22)
                         }
                     }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("screen")) } action: { model.iconFrames[slot] = $0 }
@@ -564,6 +571,49 @@ struct GridView: View {
         .accessibilityLabel(count > 0 ? "\(entry.name), \(counted(count, "window"))"
                                       : "\(entry.name), no windows seen yet, opens the app")
     }
+}
+
+/// Mission Control in miniature: the app's first three windows side by side, the sides turned in, the same shape for every app.
+@MainActor private func miniShelf(_ entry: AppWindows, model: GridModel, size: CGFloat) -> some View {
+    let windows = entry.windows, tint = appTint(entry.app)
+    let w = size * 0.86, h = size * 0.58, corner = size * 0.055
+    // centre = first window, then left, then right
+    let spots: [(slot: Int, x: CGFloat, turn: Double, up: CGFloat)] = [(1, -0.43, 38, 0), (2, 0.43, -38, 0), (0, 0, 0, 0.12)]
+    return ZStack {
+        ForEach(spots, id: \.slot) { spot in
+            // two windows go one to each side, so the tile stays balanced
+            let index = windows.count == 2 ? [0: -1, 1: 0, 2: 1][spot.slot]! : spot.slot
+            let window = index >= 0 && index < windows.count ? windows[index] : nil
+            ZStack {
+                if let window, let picture = model.previews[window.id] {
+                    Color.black.opacity(0.35)
+                    Image(decorative: picture, scale: 1).resizable().scaledToFill()
+                } else {
+                    LinearGradient(colors: [tint.opacity(0.6), Color(white: 0.13)], startPoint: .top, endPoint: .bottom)
+                }
+            }
+            .frame(width: w, height: h)
+            .overlay(alignment: .top) {
+                HStack(spacing: size * 0.02) {
+                    ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.85)).frame(width: size * 0.035) }
+                    Spacer()
+                }
+                .padding(.horizontal, size * 0.04).frame(height: size * 0.1).background(.black.opacity(0.35))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner))
+            .overlay(RoundedRectangle(cornerRadius: corner).strokeBorder(.white.opacity(window == nil ? 0.5 : 0.3), lineWidth: 1))
+            .shadow(color: .black.opacity(0.5), radius: 6, y: 4)
+            .rotation3DEffect(.degrees(spot.turn), axis: (0, 1, 0), perspective: 0.5)
+            .offset(x: spot.x * size, y: -size * spot.up - size * 0.12 + size * 0.1)
+            .scaleEffect(spot.slot == 0 ? 1 : 0.88)
+            .opacity(window != nil ? 1 : windows.isEmpty ? 0.45 : 0)
+            .zIndex(spot.slot == 0 ? 1 : 0)
+        }
+    }
+    // one flat picture per tile: 3D turns, clips and shadows of fifteen tiles every frame made the pointer lag Extra headroom keeps the tilted tops from being cut.
+    .frame(width: size * 1.5, height: size * 1.2)
+    .drawingGroup()
+    .accessibilityHidden(true)
 }
 
 @MainActor private var tints: [pid_t: Color] = [:]
@@ -769,7 +819,7 @@ private struct FanView: View {
         }
         return ZStack {
             // the app stays lit on its icon; the pointer passes through to the real one
-            AppImage(app: entry.app, size: icon.width).position(x: icon.midX, y: icon.midY).allowsHitTesting(false)
+            AppImage(app: entry.app, size: icon.width * 0.267).position(x: icon.midX, y: icon.maxY - icon.width * 0.133).allowsHitTesting(false)
             ForEach(0..<seats, id: \.self) { i in
                 Group {
                     if capped && i == 13 {
