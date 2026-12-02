@@ -29,7 +29,10 @@ final class GridPanel: NSPanel {
     private weak var current: GridModel?
     /// The app that had the keyboard before the grid opened.
     private var previous: NSRunningApplication?
-    private lazy var dock = DockPreviews { [weak self] in self?.panel.isVisible == true && NSApp.isActive }
+    /// Set while the apps are being asked for their windows, before the grid appears.
+    private var opening: Task<Void, Never>?
+    private var gridUp: Bool { opening != nil || panel.isVisible && NSApp.isActive }
+    private lazy var dock = DockPreviews { [weak self] in self?.gridUp == true }
     private lazy var panel: GridPanel = {
         let panel = GridPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.title = "Dockmission"
@@ -137,7 +140,7 @@ final class GridPanel: NSPanel {
         dock.hide("settings opened", atOnce: true)
         // or a half-typed window number would still pick its window
         current?.cancelTyped()
-        panel.orderOut(nil)
+        putGridAway()
         settings.show()
     }
 
@@ -148,7 +151,7 @@ final class GridPanel: NSPanel {
     }
 
     @objc private func openReleases() {
-        panel.orderOut(nil)
+        putGridAway()
         NSWorkspace.shared.open(releasesPage)
     }
 
@@ -162,7 +165,7 @@ final class GridPanel: NSPanel {
     }
 
     private func tellUpdate(_ answered: Bool) {
-        panel.orderOut(nil)
+        putGridAway()
         let alert = NSAlert()
         let found = answered ? newerVersion : nil
         if !answered {
@@ -180,7 +183,7 @@ final class GridPanel: NSPanel {
     }
 
     @objc private func showAbout() {
-        panel.orderOut(nil)
+        putGridAway()
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(nil)
     }
@@ -234,11 +237,19 @@ final class GridPanel: NSPanel {
         guard AXIsProcessTrusted() else { return }
         // again on every change: the Dock may have restarted, or access may only just have been granted
         dock.attach()
-        if scanning { return }
+        if scanning {
+            // the running scan may have read before this change
+            scanAgain = true
+            return
+        }
         scanning = true
         Task {
             let apps = await listWindowsInBackground()
             scanning = false
+            if scanAgain {
+                scanAgain = false
+                scan()
+            }
             // also here, for those who only use the Dock cards and never open the grid
             forgetPreviews(allBut: apps)
             // picture the app being visited now, so its cards are ready the next time the grid opens
@@ -248,11 +259,13 @@ final class GridPanel: NSPanel {
     }
 
     private var scanning = false
+    private var scanAgain = false
     private var pictured: [pid_t: Date] = [:]
 
     /// Background pictures of the app being visited, at most every few seconds each: quick switching must not capture every time.
     private func picture(_ entry: AppWindows) async {
-        if let last = pictured[entry.id], Date().timeIntervalSince(last) < 5 { return }
+        pictured = pictured.filter { Date().timeIntervalSince($0.value) < 5 }
+        if pictured[entry.id] != nil { return }
         pictured[entry.id] = Date()
         await rememberPreviews(of: entry)
     }
@@ -263,16 +276,23 @@ final class GridPanel: NSPanel {
     }
 
     func toggle() {
-        if panel.isVisible && NSApp.isActive {
+        if gridUp {
             log("grid closed: shortcut")
             current?.cancelTyped()
-            closeGrid(handBack: true)
+            closeGrid(handBack: panel.isVisible)
         } else { show() }
+    }
+
+    /// Also drops an opening still waiting for the apps, so the grid cannot appear over what came after.
+    private func putGridAway() {
+        opening?.cancel()
+        opening = nil
+        panel.orderOut(nil)
     }
 
     /// Without handing back, closing leaves us in front with no window, and typing goes nowhere.
     private func closeGrid(handBack: Bool) {
-        panel.orderOut(nil)
+        putGridAway()
         guard handBack, let previous, !previous.isTerminated else { return }
         NSApp.yieldActivation(to: previous)
         previous.activate()
@@ -280,19 +300,19 @@ final class GridPanel: NSPanel {
 
     /// Up opens the grid, down closes it; either does nothing when the grid is already that way.
     private func swiped(_ swipe: Swipe) {
-        let open = panel.isVisible && NSApp.isActive
-        if !Prefs.swipe || open == (swipe == .up) { return }
+        if !Prefs.swipe || gridUp == (swipe == .up) { return }
         if swipe == .up {
             log("grid: asked for by swipe")
             show()
         } else {
             log("grid closed: swipe")
             current?.cancelTyped()
-            closeGrid(handBack: true)
+            closeGrid(handBack: panel.isVisible)
         }
     }
 
     @objc func show() {
+        guard opening == nil else { return }
         dock.hide("grid opened", atOnce: true)
         if !(panel.isVisible && NSApp.isActive) {
             // nil when it is us, with Settings in front: closing the grid should then leave that there
@@ -300,8 +320,19 @@ final class GridPanel: NSPanel {
             previous = front?.processIdentifier == getpid() ? nil : front
         }
         let trusted = AXIsProcessTrusted()
-        // no longer second try for a slow app: the grid would wait on each one, and shows what it remembers instead
-        let model = GridModel(trusted: trusted, apps: trusted ? listWindows(patient: false) : []) { [weak self] in
+        opening = Task {
+            // every app at once, so hung ones do not add their waits together
+            let apps = trusted ? await listWindowsInBackground() : []
+            if Task.isCancelled { return }
+            opening = nil
+            // again: one may have been asked for while we waited
+            dock.hide("grid opened", atOnce: true)
+            present(apps, trusted: trusted)
+        }
+    }
+
+    private func present(_ apps: [AppWindows?], trusted: Bool) {
+        let model = GridModel(trusted: trusted, apps: apps) { [weak self] in
             self?.closeGrid(handBack: self?.current?.handedOver == false)
         }
         panel.onKey = { event in

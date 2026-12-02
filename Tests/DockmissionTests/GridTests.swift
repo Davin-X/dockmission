@@ -4,8 +4,8 @@ import Testing
 
 @MainActor @Test func cardsCloseOnlyOnceThePointerLeavesTheirArea() async throws {
     let window = Window(id: 1, title: "Sample", minimized: false, element: AXUIElementCreateSystemWide())
-    let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [window], extra: 0),
-                                                    AppWindows(app: .current, seats: [], extra: 0)]) {}
+    let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [window]),
+                                                    AppWindows(app: .current, seats: [])]) {}
     // leaving before the cards open cancels the opening
     model.hover(app: 0)
     model.leave(app: 0)
@@ -41,7 +41,7 @@ import Testing
     }
     var picked = 0
     for (seat, expected) in [(window(), 1), (window(minimized: true), 0), (window(here: false), 0)] {
-        let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [seat], extra: 0)]) {}
+        let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [seat])]) {}
         model.switcher = { _, _ in picked += 1 }
         model.click(app: 0)
         #expect(picked == expected)
@@ -56,9 +56,9 @@ import Testing
     // twelve seats, the second one empty, so that 1 could still become 10, 11 or 12
     var many: [Window?] = (1...12).map { window($0, "Sheet \($0)") }
     many[1] = nil
-    return GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [window(20, "Invoice March"), window(21, "Notes")], extra: 0),
+    return GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [window(20, "Invoice March"), window(21, "Notes")]),
                                            nil,
-                                           AppWindows(app: .current, seats: many, extra: 0)], dismiss: closed)
+                                           AppWindows(app: .current, seats: many)], dismiss: closed)
 }
 
 @MainActor @Test func lettersAndNumbersPickAWindow() async throws {
@@ -141,7 +141,7 @@ import Testing
 @MainActor @Test func oneReturnOpensAnOnlyWindowButNeverAnUnchosenOne() {
     var picked: [Int] = []
     let only = Window(id: 7, title: "Only", minimized: false, element: AXUIElementCreateSystemWide())
-    let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [nil, only], extra: 0)]) {}
+    let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [nil, only])]) {}
     model.switcher = { window, _ in picked.append(window.id) }
     _ = model.key(0, text: "a")
     _ = model.key(36)
@@ -169,7 +169,7 @@ import Testing
 @MainActor @Test func closingAWindowLeavesNoHighlightOrMatchOnASeatThatIsGone() {
     var picked: [Int] = []
     func windows(_ ids: [Int]) -> AppWindows {
-        AppWindows(app: .current, seats: ids.map { Window(id: $0, title: "Note \($0)", minimized: false, element: AXUIElementCreateSystemWide()) }, extra: 0)
+        AppWindows(app: .current, seats: ids.map { Window(id: $0, title: "Note \($0)", minimized: false, element: AXUIElementCreateSystemWide()) })
     }
     let model = GridModel(trusted: true, apps: [windows([1, 2, 3])]) {}
     model.switcher = { window, _ in picked.append(window.id) }
@@ -197,9 +197,29 @@ import Testing
     #expect(model.found.isEmpty && model.open == nil)
 }
 
+@MainActor @Test func windowsBehindMoreAreShownWhenChosenAndArrowsFollowTheDrawnRows() {
+    func app(_ seats: [Window?]) -> AppWindows { AppWindows(app: .current, seats: seats) }
+    let many: [Window?] = (1...15).map { Window(id: $0, title: "Page \($0)", minimized: false, element: AXUIElementCreateSystemWide()) }
+    let model = GridModel(trusted: true, apps: [app(many), app(Array(many.prefix(14)) + [nil])]) {}
+    model.choose(app: 0)
+    // fourteen places drawn, in rows of seven
+    #expect(model.fanPlaces(model.openApp!) == 14)
+    model.cardCursor = 0
+    model.move(.down)
+    #expect(model.cardCursor == 7 && !model.showsAll)
+    // a search match behind "+ more" opens the whole fan, and another app starts closed again
+    _ = model.key(0, text: "/")
+    for c in "page 15" { _ = model.key(0, text: String(c)) }
+    #expect(model.cardCursor == 14 && model.showsAll && model.fanPlaces(model.openApp!) == 15)
+    _ = model.key(53)
+    model.choose(app: 1)
+    // fourteen windows are all drawn, however many places they sit in
+    #expect(!model.showsAll && model.fanPlaces(model.openApp!) == 15)
+}
+
 @MainActor @Test func picturesOfGoneWindowsAreDropped() {
     let window = Window(id: 3, title: "Kept", minimized: false, element: AXUIElementCreateSystemWide())
-    let apps = [nil, AppWindows(app: .current, seats: [nil, window], extra: 0)]
+    let apps = [nil, AppWindows(app: .current, seats: [nil, window])]
     #expect(stillListed([3: "a", 4: "b"], in: apps) == [3: "a"])
 }
 

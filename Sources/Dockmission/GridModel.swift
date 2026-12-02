@@ -27,14 +27,17 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
     private(set) var apps: [AppWindows?]
     private(set) var open: Int?
     private(set) var appCursor: Int?
-    var cardCursor: Int?
+    var cardCursor: Int? {
+        didSet { if let cardCursor, cardCursor >= dockHandMost - 1 { showsAll = true } }
+    }
+    /// The open fan shows every place: "+ more" was clicked, or a window behind it chosen.
+    var showsAll = false
     /// Cards opened by a click or the keys stay when the pointer wanders off.
     private(set) var pinned = false
     /// Where the open app's cards are, so a pointer over another app's icon between them is known not to be on a card.
     @ObservationIgnored var cards: [CGRect] = []
     /// Where the pointer may be without closing the open cards. Set by the view that draws them.
     @ObservationIgnored var zone: CGRect?
-    var screenWidth: CGFloat = 1440
     /// True once another app was asked to the front, so closing must not hand the keyboard back.
     @ObservationIgnored private(set) var handedOver = false
     /// Replaced by tests, which cannot switch real windows.
@@ -82,7 +85,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         Task { [weak self] in
             let listed = await windowsToCapture()
             for entry in self?.apps.compactMap({ $0 }) ?? [] {
-                // stop once this showing of the grid is gone
+                // stop once the next opening has replaced this one; until then the pictures are still worth taking
                 guard self != nil else { return }
                 await rememberPreviews(of: entry, from: listed) { self?.previews[$0] = $1 }
             }
@@ -90,6 +93,11 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
     }
 
     var openApp: AppWindows? { open.flatMap { apps[$0] } }
+
+    /// How many places an app's fan draws. With too many windows the last one drawn reads "+ more".
+    func fanPlaces(_ entry: AppWindows) -> Int {
+        !showsAll && entry.windows.count > dockHandMost ? dockHandMost : entry.seats.count
+    }
 
     private func later(_ seconds: Double, _ action: @escaping @MainActor () -> Void) {
         timer?.cancel()
@@ -104,6 +112,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         if slot != open {
             cancelTyped()
             cardCursor = nil
+            showsAll = false
             zone = nil
             cards = []
             if let slot, let entry = apps[slot] { loadPreviews(of: entry) }
@@ -195,12 +204,12 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.6))
             guard let self, let slot = apps.firstIndex(where: { $0?.id == app.processIdentifier }) else { return }
-            let entry = app.isTerminated ? nil : listWindows(of: app, compact: closing)
+            let entry = app.isTerminated ? nil : listWindows(of: app, closed: closing ? window.id : nil)
             relist(slot, entry)
             guard let entry else { return }
             // still there: most likely the app is asking about unsaved work, so bring that question into view,
             // but never once the user has left the grid
-            if closing, NSApp.keyWindow is GridPanel, let still = entry.windows.first(where: { $0.id == window.id && $0.here }) { pick(still, of: app) }
+            if closing, !entry.unread, NSApp.keyWindow is GridPanel, let still = entry.windows.first(where: { $0.id == window.id && $0.here }) { pick(still, of: app) }
         }
     }
 
@@ -262,7 +271,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
             stay()
             pinned = true
             cardCursor = step(from: cardCursor, arrow,
-                              columns: wallPerRow(entry.seats.count),
+                              columns: wallPerRow(fanPlaces(entry)),
                               occupied: entry.seats.map { $0 != nil }, withinRow: true)
         } else {
             timer?.cancel()

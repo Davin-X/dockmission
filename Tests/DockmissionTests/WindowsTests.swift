@@ -43,4 +43,21 @@ import Testing
     #expect(merge(newer)?.windows.first?.here == true)
     // the older read did not see the window; without the guard it would be flagged as remembered (here == false)
     #expect(merge(older)?.windows.first?.here == true)
+
+    // one test, as `merge` remembers per app and tests run side by side
+    let a = AXUIElementCreateApplication(1), b = AXUIElementCreateApplication(2), c = AXUIElementCreateApplication(3)
+    var time = 3_000_000.0
+    func read(_ live: [AXUIElement], gone: [AXUIElement] = [], error: AXError = .success, closed: Int? = nil) -> AppWindows? {
+        time += 1
+        let windows = live.map { Window(id: 0, title: "W", minimized: false, element: $0) }
+        return merge(Reading(app: app, records: 0, live: windows, error: error, gone: gone, began: time), closed: closed)
+    }
+    let ids = read([a, b, c], gone: [window.element])!.seats.map { $0!.id }
+    // an app that does not answer keeps its windows as they were
+    let silent = read([], error: .cannotComplete)!
+    #expect(silent.unread && silent.windows.map(\.id) == ids && silent.windows.allSatisfy(\.here))
+    // a window keeps its id and place; a close that did not happen leaves the gaps alone
+    #expect(read([a, c], gone: [b], closed: ids[2])!.seats.map { $0?.id } == [ids[0], nil, ids[2]])
+    // once it is gone the places close up
+    #expect(read([a], gone: [c], closed: ids[2])!.seats.map { $0?.id } == [ids[0]])
 }

@@ -253,7 +253,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
                 else { hide("no windows left") }
             }
             guard let self, mayBringForward(app.processIdentifier, showing: shown?.entry.id, gridUp: busy()) else { return }
-            check(entry?.windows.first { $0.id == window.id && $0.here })
+            check(entry?.unread == true ? nil : entry?.windows.first { $0.id == window.id && $0.here })
         }
     }
 
