@@ -36,6 +36,18 @@ private func frame(of element: AXUIElement) -> CGRect? {
     return rect
 }
 
+/// The system's own number for a window, which tells windows apart that share a title and a place. This uses a private
+/// call, found at run time; nil if the system no longer has it, and the matching by place and title is used instead.
+private let windowNumber: ((AXUIElement) -> CGWindowID?)? = {
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil } // RTLD_DEFAULT
+    typealias Call = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    let call = unsafeBitCast(symbol, to: Call.self)
+    return { element in
+        var number: CGWindowID = 0
+        return call(element, &number) == .success && number != 0 ? number : nil
+    }
+}()
+
 /// Takes a picture of each window that can be found and hands them over as they arrive.
 /// Pictures of windows are as private as their titles: they stay in memory and are never saved or logged.
 @MainActor func capturePreviews(of windows: [Window], app: pid_t, longestSide: CGFloat = 400, deliver: @escaping @MainActor (Int, CGImage) -> Void) async {
@@ -58,11 +70,12 @@ private func frame(of element: AXUIElement) -> CGRect? {
                 log("previews: no position for window \(window.id)")
                 continue
             }
-            guard let i = matchWindow(frame: place, title: window.title, visible: window.here, among: candidates) else {
+            let numbered = windowNumber?(window.element).flatMap { number in shared.firstIndex { $0.windowID == number } }
+            guard let i = numbered ?? matchWindow(frame: place, title: window.title, visible: window.here, among: candidates) else {
                 // counts only, as titles are private
                 let near = candidates.filter { abs($0.frame.minX - place.minX) <= 2 && abs($0.frame.minY - place.minY) <= 2
                     && abs($0.frame.width - place.width) <= 2 && abs($0.frame.height - place.height) <= 2 }
-                log("previews: no match for window \(window.id): same place \(near.count), same title \(near.filter { $0.title == window.title }.count), "
+                log("previews: no match for window \(window.id): number \(windowNumber == nil ? "call missing" : windowNumber?(window.element) == nil ? "not given" : "not in capture list"), same place \(near.count), same title \(near.filter { $0.title == window.title }.count), "
                     + "on screen \(near.filter(\.onScreen).count), untitled \(near.filter { $0.title.isEmpty }.count), "
                     + "title inside \(near.filter { !$0.title.isEmpty && window.title.contains($0.title) }.count)")
                 continue

@@ -31,6 +31,8 @@ Return opens, Esc goes back or closes.
   cannot go in the Mac App Store. ⌃⌥G does not depend on it. In Trackpad settings, three-finger swipe up
   must not already do something (move Mission Control to four fingers). A trackpad connected after launch
   (and maybe any trackpad after sleep) needs a WindowGrid restart.
+- Window pictures use one more private call, `_AXUIElementGetWindow`, to tell windows apart that share a title and
+  a place. If a macOS update removes it, matching falls back to place and title, and such windows get no picture.
 - The background is a blur of what is behind the grid, which can include open windows.
 
 Cards show a picture of each window once WindowGrid has Screen Recording access (System Settings > Privacy &

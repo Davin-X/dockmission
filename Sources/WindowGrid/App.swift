@@ -76,8 +76,8 @@ final class GridPanel: NSPanel {
             log("app lost front, grid hides if open")
             MainActor.assumeIsolated {
                 self?.current?.cancelTyped()
-                // only hidden, it would come back with an old window list the next time we are in front
-                self?.panel.orderOut(nil)
+                // the front moves a moment after we resign, so the screenshot tool is only seen then
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self?.hideUnlessScreenshot() }
             }
         }
         // a crowded menu bar can hide the icon behind the notch, taking the settings with it
@@ -126,7 +126,15 @@ final class GridPanel: NSPanel {
         NSApp.orderFrontStandardAboutPanel(nil)
     }
 
+    /// Shift-Command-4 takes the front for a moment; the grid stays so it can be captured, and goes once something else is in front.
+    private func hideUnlessScreenshot() {
+        guard !NSApp.isActive, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.screencaptureui" else { return }
+        // only hidden, it would come back with an old window list the next time we are in front
+        panel.orderOut(nil)
+    }
+
     @objc private func desktopChanged() {
+        hideUnlessScreenshot()
         // the window list can lag behind the desktop animation
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(scan), object: nil)
         perform(#selector(scan), with: nil, afterDelay: 0.3)

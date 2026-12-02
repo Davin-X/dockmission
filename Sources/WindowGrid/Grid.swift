@@ -686,7 +686,7 @@ private struct WallView: View {
         let width = CGFloat(columns) * 200 + CGFloat(columns - 1) * 14 + 36
         // the top edge is fixed, so a new row never moves the cards above it
         let top = max(12, screen.height / 2 - 300)
-        let height = min(CGFloat(rows) * 182 + 68, screen.height - top - 12)
+        let height = min(CGFloat(rows) * 182 + 68, screen.height - top - 48)  // room for the hint line below
         VStack(alignment: .leading, spacing: 0) {
             Text("\(entry.name)  ·  \(counted(entry.windows.count, "window"))")
                 .font(.system(size: 16, weight: .semibold)).padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
