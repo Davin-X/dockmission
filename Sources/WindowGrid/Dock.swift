@@ -25,7 +25,6 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
 
 /// Pointing at an app in the Dock shows its window cards above the icon. The Dock reports the icon under the
 /// pointer as its list's selected item.
-// shortcut: bottom Dock on the main screen only; add side placement and other screens if needed.
 @MainActor final class DockPreviews {
     private let busy: () -> Bool
     private var dockID: pid_t?
@@ -116,6 +115,14 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         }
     }
 
+    /// The screen the pointer is on is where the Dock is showing. `ax` is that screen as Accessibility gives it.
+    private func dockSite() -> (screen: CGRect, ax: CGRect, edge: DockEdge)? {
+        guard let primary = NSScreen.screens.first, let list, let strip = frame(list) else { return nil }
+        let screen = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? primary).frame
+        let ax = CGRect(x: screen.minX, y: primary.frame.height - screen.maxY, width: screen.width, height: screen.height)
+        return (screen, ax, dockEdge(strip: strip, screen: ax))
+    }
+
     private func selectionChanged() {
         pending?.cancel()
         guard Prefs.dockCards else { return }
@@ -142,7 +149,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         // cards placed from a Dock that is still hidden would land on top of it
         var spot = frame(item)
         for _ in 0..<12 {
-            guard let at = spot, let main = NSScreen.screens.first, !hasSlidIn(at, mainHeight: main.frame.height) else { break }
+            guard let at = spot, let site = dockSite(), !hasSlidIn(at, on: site.ax) else { break }
             try? await Task.sleep(for: .seconds(0.05))
             if Task.isCancelled { return }
             spot = frame(item)
@@ -150,11 +157,10 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         guard !busy() else { return }
         guard let current = selected, CFEqual(current, item) else { return log("dock: pointer moved on") }
         guard isApp(item) else { return log("dock: not an app icon") }
-        guard let list, let strip = frame(list), strip.width > strip.height else { return log("dock: not along the bottom") }
+        guard let site = dockSite() else { return log("dock: no Dock position") }
         guard let app = running(item) else { return log("dock: icon matches no running app") }
-        guard app.processIdentifier != getpid(), let spot, let main = NSScreen.screens.first
-        else { return log("dock: no icon position") }
-        guard hasSlidIn(spot, mainHeight: main.frame.height) else { return log("dock: icon still off screen \(spot.integral)") }
+        guard app.processIdentifier != getpid(), let spot else { return log("dock: no icon position") }
+        guard hasSlidIn(spot, on: site.ax) else { return log("dock: icon still off screen \(spot.integral)") }
         guard let entry = listWindows(of: app), !entry.windows.isEmpty
         else { return log("dock: no windows seen for \(app.localizedName ?? "?")") }
         hovered = item
@@ -163,12 +169,12 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
 
     /// Draws the cards, or redraws them in place. An open panel glides to its new place instead of blinking.
     private func present(_ entry: AppWindows, icon spot: CGRect, keeping old: CGRect?) {
-        guard let main = NSScreen.screens.first else { return }
+        guard let site = dockSite(), let main = NSScreen.screens.first else { return }
         stopWatching()
         let model = GridModel(trusted: true, apps: [entry]) { [weak self] in self?.hide("card picked") }
-        let columns = dockColumns(entry.windows.count, width: main.frame.width)
+        let columns = dockColumns(entry.windows.count, width: site.screen.width)
         let place = dockPanelFrame(item: spot, size: dockPanelSize(count: entry.windows.count, columns: columns),
-                                   mainHeight: main.frame.height, screen: main.frame)
+                                   mainHeight: main.frame.height, screen: site.screen, edge: site.edge)
         let view = AnyView(DockCards(model: model, entry: entry, columns: columns,
                                      close: { [weak self] in self?.close($0) },
                                      minimise: { [weak self] in self?.minimise($0) },
@@ -274,12 +280,14 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
             var picture = shown.model.previews[window.id]
             for stage in stages {
                 try? await Task.sleep(for: .seconds(stage.wait))
-                guard !Task.isCancelled, let main = NSScreen.screens.first, let place = self?.cards[seat] else { return }
+                guard !Task.isCancelled, let place = self?.cards[seat],
+                      let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: panelFrame.midX, y: panelFrame.midY)) })
+                else { return }
                 // card places count down from the panel's top
                 let card = CGRect(x: panelFrame.minX + place.minX, y: panelFrame.maxY - place.maxY,
                                   width: place.width, height: place.height)
                 // without room for this size, the one already showing stays
-                guard let frame = restFrame(stage.size, card: card, panel: panelFrame, screen: main.frame) else { continue }
+                guard let frame = restFrame(stage.size, card: card, panel: panelFrame, screen: screen.frame) else { continue }
                 let show: @MainActor (CGImage) -> Void = { image in
                     guard !Task.isCancelled, let self, self.pointed == seat, self.shown?.model === shown.model else { return }
                     picture = image

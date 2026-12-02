@@ -85,8 +85,8 @@ import Testing
 }
 
 @Test func aHiddenDockIsNotSlidInYet() {
-    #expect(hasSlidIn(CGRect(x: 470, y: 833, width: 103, height: 118), mainHeight: 956))
-    #expect(!hasSlidIn(CGRect(x: 502, y: 956, width: 58, height: 74), mainHeight: 956))
+    #expect(hasSlidIn(CGRect(x: 470, y: 833, width: 103, height: 118), on: CGRect(x: 0, y: 0, width: 1470, height: 956)))
+    #expect(!hasSlidIn(CGRect(x: 502, y: 956, width: 58, height: 74), on: CGRect(x: 0, y: 0, width: 1470, height: 956)))
 }
 
 @Test func restingOnACardFollowsTheChoice() {
@@ -108,4 +108,25 @@ import Testing
     #expect(CardRest.large.stages.map(\.size) == [.large])
     #expect(CardRest.zoom.stages.map(\.size) == [.zoom])
     #expect(CardRest.off.stages.isEmpty)
+}
+
+@Test func aSideDockPutsTheCardsBesideTheIconAndOnItsOwnScreen() {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956), size = dockPanelSize(count: 3, columns: 3)
+    #expect(dockEdge(strip: CGRect(x: 0, y: 100, width: 80, height: 700), screen: screen) == .left)
+    #expect(dockEdge(strip: CGRect(x: 1400, y: 100, width: 80, height: 700), screen: screen) == .right)
+    #expect(dockEdge(strip: CGRect(x: 200, y: 880, width: 900, height: 76), screen: screen) == .bottom)
+    // a hidden side Dock waits past its edge
+    #expect(!hasSlidIn(CGRect(x: -70, y: 300, width: 60, height: 60), on: screen))
+    #expect(hasSlidIn(CGRect(x: 8, y: 300, width: 60, height: 60), on: screen))
+    let left = dockPanelFrame(item: CGRect(x: 8, y: 300, width: 60, height: 60), size: size, mainHeight: 956, screen: screen, edge: .left)
+    #expect(left.panel.minX == 80 && left.panel.midY == left.icon.midY)
+    let right = dockPanelFrame(item: CGRect(x: 1400, y: 300, width: 60, height: 60), size: size, mainHeight: 956, screen: screen, edge: .right)
+    #expect(right.panel.maxX == 1388)
+    // near the top the cards slide down to stay on screen
+    let top = dockPanelFrame(item: CGRect(x: 8, y: 0, width: 60, height: 60), size: size, mainHeight: 956, screen: screen, edge: .left)
+    #expect(top.panel.maxY == 948)
+    // a screen above the main one: its icons have negative y, and still land on it
+    let above = CGRect(x: 0, y: 956, width: 1920, height: 1080)
+    let up = dockPanelFrame(item: CGRect(x: 900, y: -80, width: 60, height: 60), size: size, mainHeight: 956, screen: above)
+    #expect(above.contains(up.panel))
 }

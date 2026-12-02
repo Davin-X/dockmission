@@ -64,17 +64,32 @@ func restFrame(_ rest: CardRest, card: CGRect, panel: CGRect, screen: CGRect) ->
     }
 }
 
-/// False while a hidden Dock is still below the screen or sliding in. `item` is as Accessibility gives it.
-func hasSlidIn(_ item: CGRect, mainHeight: CGFloat) -> Bool { item.maxY <= mainHeight + 1 }
+enum DockEdge { case bottom, left, right }
 
-/// Where the cards go above a Dock icon. `item` is as Accessibility gives it, y down from the top of the main
-/// screen; the result and `screen` are window coordinates, y up.
-func dockPanelFrame(item: CGRect, size: CGSize, mainHeight: CGFloat, screen: CGRect) -> (icon: CGRect, panel: CGRect) {
+/// Which edge the Dock is on. Both are as Accessibility gives them, so a hidden Dock still sits past its edge.
+func dockEdge(strip: CGRect, screen: CGRect) -> DockEdge {
+    strip.width > strip.height ? .bottom : strip.midX < screen.midX ? .left : .right
+}
+
+/// False while a hidden Dock is still off its screen or sliding in. Both are as Accessibility gives them.
+func hasSlidIn(_ item: CGRect, on screen: CGRect) -> Bool { screen.insetBy(dx: -1, dy: -1).contains(item) }
+
+/// Where the cards go beside a Dock icon: above a bottom Dock, else next to a side one. `item` is as Accessibility
+/// gives it, y down from the top of the main screen (`mainHeight` tall); the result and `screen` are window
+/// coordinates, y up.
+func dockPanelFrame(item: CGRect, size: CGSize, mainHeight: CGFloat, screen: CGRect,
+                    edge: DockEdge = .bottom) -> (icon: CGRect, panel: CGRect) {
     let icon = CGRect(x: item.minX, y: mainHeight - item.maxY, width: item.width, height: item.height)
-    let bottom = icon.maxY + 12
     let width = min(size.width, screen.width - 16)
-    let x = max(screen.minX + 8, min(icon.midX - width / 2, screen.maxX - width - 8))
-    return (icon, CGRect(x: x, y: bottom, width: width, height: min(size.height, screen.maxY - bottom - 8)))
+    if edge == .bottom {
+        let bottom = icon.maxY + 12
+        let x = max(screen.minX + 8, min(icon.midX - width / 2, screen.maxX - width - 8))
+        return (icon, CGRect(x: x, y: bottom, width: width, height: min(size.height, screen.maxY - bottom - 8)))
+    }
+    let height = min(size.height, screen.height - 16)
+    let x = edge == .left ? icon.maxX + 12 : icon.minX - 12 - width
+    let y = max(screen.minY + 8, min(icon.midY - height / 2, screen.maxY - height - 8))
+    return (icon, CGRect(x: max(screen.minX + 8, x), y: y, width: width, height: height))
 }
 
 /// Window 1 on the left, evenly spaced, the ends dipping and tilting outward.

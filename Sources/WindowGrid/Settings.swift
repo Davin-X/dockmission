@@ -145,7 +145,7 @@ struct SettingsView: View {
                     ForEach(CardRest.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
                 }
                 .disabled(!dockCards)
-                caption("For a Dock at the bottom of the main screen.")
+                caption("Works with a Dock at the bottom or the side, on any screen.")
             }
             Section("Permissions") {
                 permission("Accessibility", granted: model.accessibility, pane: "Accessibility",
