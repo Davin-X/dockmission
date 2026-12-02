@@ -61,10 +61,15 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 @MainActor private var appSeats: [pid_t?] = []
 @MainActor private var nextID = 0
 
-/// One app's windows, kept in their seats. Nil when it has nothing to show.
-/// `compact` closes up the empty seats, which moves later windows one place earlier.
-@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false, patient: Bool = true) -> AppWindows? {
-    let pid = app.processIdentifier
+/// What one app's Accessibility list says right now. Touches no shared state, so it may run off the main thread.
+struct Reading {
+    let app: NSRunningApplication
+    let records: Int
+    let live: [Window]
+    let error: AXError
+}
+
+func readWindows(of app: NSRunningApplication, records: Int, patient: Bool) -> Reading {
     let name = app.localizedName ?? "?"
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(axApp, 0.3)
@@ -84,6 +89,19 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         return Window(id: 0, title: title.isEmpty ? "(untitled)" : title,
                       minimized: attribute(element, kAXMinimizedAttribute) as? Bool ?? false, element: element)
     }
+    return Reading(app: app, records: records, live: live, error: error)
+}
+
+/// One app's windows, kept in their seats. Nil when it has nothing to show.
+/// `compact` closes up the empty seats, which moves later windows one place earlier.
+@MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, compact: Bool = false, patient: Bool = true) -> AppWindows? {
+    merge(readWindows(of: app, records: records, patient: patient), compact: compact)
+}
+
+@MainActor func merge(_ reading: Reading, compact: Bool = false) -> AppWindows? {
+    let app = reading.app, records = reading.records, live = reading.live, error = reading.error
+    let pid = app.processIdentifier
+    let name = app.localizedName ?? "?"
     let known = memory[pid]?.compactMap { $0 } ?? []
     let merged = reseat(memory[pid] ?? [], live, same: { CFEqual($0.element, $1.element) }) { old in
         var saved = old
@@ -113,20 +131,36 @@ private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return windows.isEmpty && extra == 0 ? nil : AppWindows(app: app, seats: windows.isEmpty ? [] : seats, extra: extra)
 }
 
-// shortcut: reads apps one by one on the main thread, so each hung app adds about 1 s; move off it if opening lags.
 /// The apps with windows, in the order they were first seen.
 @MainActor func listWindows(patient: Bool = true) -> [AppWindows?] {
-    let started = Date()
+    let (apps, records) = runningApps()
+    return combine(apps.map { readWindows(of: $0, records: records[$0.processIdentifier] ?? 0, patient: patient) }, apps: apps)
+}
+
+/// Same, but the slow Accessibility reads happen off the main thread, one app at a time in parallel.
+@MainActor func listWindowsInBackground() async -> [AppWindows?] {
+    let (apps, records) = runningApps()
+    let readings = await withTaskGroup(of: Reading.self) { group in
+        for app in apps { group.addTask { readWindows(of: app, records: records[app.processIdentifier] ?? 0, patient: false) } }
+        return await group.reduce(into: []) { $0.append($1) }
+    }
+    return combine(readings, apps: apps)
+}
+
+@MainActor private func runningApps() -> ([NSRunningApplication], [pid_t: Int]) {
     let records = windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])
-    let apps = NSWorkspace.shared.runningApplications
-        .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }
+    return (NSWorkspace.shared.runningApplications
+        .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }, records)
+}
+
+@MainActor private func combine(_ readings: [Reading], apps: [NSRunningApplication]) -> [AppWindows?] {
+    let started = Date()
     memory = memory.filter { pid, _ in apps.contains { $0.processIdentifier == pid } }
-    let found = apps.compactMap { listWindows(of: $0, records: records[$0.processIdentifier] ?? 0, patient: patient) }
+    let found = readings.compactMap { merge($0) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     // alphabetical the first time, then each app keeps its place until it quits
     appSeats = reseat(appSeats, found.map(\.id), same: ==) { pid in apps.contains { $0.processIdentifier == pid } ? pid : nil }
-    // opening the grid waits for this, so it is the lag to watch
-    log("listed \(apps.count) apps in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+    log("listed \(apps.count) apps, merged in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     // each app keeps its order, but places of apps with nothing to show close up, so no gaps
     return appSeats.compactMap { pid in found.first { $0.id == pid } }.map { Optional($0) }
 }
