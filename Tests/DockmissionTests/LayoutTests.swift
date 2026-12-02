@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 @Test func fanInRowsOfSevenAtMost() {
     #expect(wallPerRow(7) == 7 && wallPerRow(8) == 4 && wallPerRow(18) == 6 && wallPerRow(15) == 5 && wallPerRow(20) == 7 && wallPerRow(22) == 6 && wallPerRow(0) == 0)

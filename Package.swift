@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "WindowGrid",
+    name: "Dockmission",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "WindowGrid"),
-        .testTarget(name: "WindowGridTests", dependencies: ["WindowGrid"]),
+        .executableTarget(name: "Dockmission"),
+        .testTarget(name: "DockmissionTests", dependencies: ["Dockmission"]),
     ],
     // AX and Carbon are C APIs that predate Swift 6 concurrency checks
     swiftLanguageModes: [.v5]

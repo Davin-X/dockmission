@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 private func fingers(_ n: Int, x: Double = 0.4, y: Double) -> [CGPoint] {
     (0..<n).map { CGPoint(x: x + Double($0) * 0.1, y: y) }

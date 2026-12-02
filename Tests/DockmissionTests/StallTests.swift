@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 @Test func aBlockedQueueIsNoticedAndSoIsItsReturn() {
     let queue = DispatchQueue(label: "blocked")

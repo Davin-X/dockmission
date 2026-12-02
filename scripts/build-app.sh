@@ -1,24 +1,24 @@
 #!/bin/sh
-# Builds WindowGrid.app in the repo folder.
+# Builds Dockmission.app in the repo folder.
 set -eu
 cd "$(dirname "$0")/.."
 . scripts/xcode-env.sh
 swift build -c release
-bin="$(swift build -c release --show-bin-path)/WindowGrid"
-rm -rf WindowGrid.app
-mkdir -p WindowGrid.app/Contents/MacOS WindowGrid.app/Contents/Resources
-cp "$bin" WindowGrid.app/Contents/MacOS/WindowGrid
-cp assets/AppIcon.icns WindowGrid.app/Contents/Resources/
+bin="$(swift build -c release --show-bin-path)/Dockmission"
+rm -rf Dockmission.app
+mkdir -p Dockmission.app/Contents/MacOS Dockmission.app/Contents/Resources
+cp "$bin" Dockmission.app/Contents/MacOS/Dockmission
+cp assets/AppIcon.icns Dockmission.app/Contents/Resources/
 version=0.2
 # counts up with every commit, so a newer build can be told from an older one
 number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
-cat > WindowGrid.app/Contents/Info.plist <<PLIST
+cat > Dockmission.app/Contents/Info.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>local.windowgrid</string>
-  <key>CFBundleName</key><string>WindowGrid</string>
-  <key>CFBundleExecutable</key><string>WindowGrid</string>
+  <key>CFBundleIdentifier</key><string>local.dockmission</string>
+  <key>CFBundleName</key><string>Dockmission</string>
+  <key>CFBundleExecutable</key><string>Dockmission</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$number</string>
@@ -28,10 +28,10 @@ cat > WindowGrid.app/Contents/Info.plist <<PLIST
 </dict></plist>
 PLIST
 # macOS ties the Accessibility grant to the signature: the same certificate each time should keep it.
-identity="WindowGrid Dev"
+identity="Dockmission Dev"
 if ! security find-identity -p codesigning | grep -q "\"$identity\""; then
   identity="-"
-  echo "No \"WindowGrid Dev\" certificate (see README), so Accessibility must be granted again after this build."
+  echo "No \"Dockmission Dev\" certificate (see README), so Accessibility must be granted again after this build."
 fi
-codesign --force --sign "$identity" WindowGrid.app
-echo "Built $PWD/WindowGrid.app"
+codesign --force --sign "$identity" Dockmission.app
+echo "Built $PWD/Dockmission.app"

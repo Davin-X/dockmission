@@ -1,10 +1,10 @@
 import AppKit
 import Carbon.HIToolbox
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 private func scratch() -> UserDefaults {
-    let name = "WindowGridTests.\(UUID().uuidString)"
+    let name = "DockmissionTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: name)!
     defaults.removePersistentDomain(forName: name)
     return defaults

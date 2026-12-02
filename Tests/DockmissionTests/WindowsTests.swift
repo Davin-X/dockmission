@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 import Testing
-@testable import WindowGrid
+@testable import Dockmission
 
 @Test func countsOnlyOrdinaryWindows() {
     func record(pid: pid_t, layer: Int = 0, alpha: Double = 1, size: Double = 800) -> [String: Any] {
@@ -33,4 +33,14 @@ import Testing
     for line in ["aaaa\n", "bbbb\n", "cccc\n", "dddd\n", "eeee\n"] { append(line, to: file, limit: 10) }
     #expect(try String(contentsOf: file, encoding: .utf8) == "eeee\n")
     #expect(try String(contentsOf: file.appendingPathExtension("old"), encoding: .utf8) == "cccc\ndddd\n")
+}
+
+@MainActor @Test func aSlowerOlderReadingDoesNotUndoANewerOne() {
+    let app = NSRunningApplication.current
+    let window = Window(id: 0, title: "New", minimized: false, element: AXUIElementCreateSystemWide())
+    let newer = Reading(app: app, records: 0, live: [window], error: .success, gone: [], began: 2_000_000)
+    let older = Reading(app: app, records: 0, live: [], error: .success, gone: [], began: 1_000_000)
+    #expect(merge(newer)?.windows.first?.here == true)
+    // the older read did not see the window; without the guard it would be flagged as remembered (here == false)
+    #expect(merge(older)?.windows.first?.here == true)
 }

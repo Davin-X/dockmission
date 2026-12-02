@@ -23,7 +23,7 @@ func watchStalls(on queue: DispatchQueue = .main, limit: Double = 1,
 func saveSample() {
     let sample = Process()
     sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
-    let file = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/WindowGrid-stall.txt")
+    let file = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Dockmission-stall.txt")
     sample.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "2", "-file", file.path]
     sample.standardOutput = FileHandle.nullDevice
     sample.standardError = FileHandle.nullDevice

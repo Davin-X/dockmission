@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 /// A borderless panel refuses the keyboard unless told otherwise.
@@ -28,7 +29,7 @@ final class GridPanel: NSPanel {
     private lazy var dock = DockPreviews { [weak self] in self?.panel.isVisible == true && NSApp.isActive }
     private lazy var panel: GridPanel = {
         let panel = GridPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
-        panel.title = "WindowGrid"
+        panel.title = "Dockmission"
         // above the Dock and the menu bar
         panel.level = .statusBar
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -48,23 +49,25 @@ final class GridPanel: NSPanel {
                                       changed: { [weak self] in self?.nameShowItem() })
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "▦"
-        statusItem.button?.setAccessibilityLabel("WindowGrid")
+        statusItem.button?.setAccessibilityLabel("Dockmission")
         let menu = NSMenu()
         showItem = add("", #selector(show), to: menu)
         nameShowItem()
         menu.addItem(.separator())
-        add("About WindowGrid", #selector(showAbout), to: menu)
+        add("About Dockmission", #selector(showAbout), to: menu)
         add("Settings…", #selector(showSettings), ",", to: menu)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit WindowGrid", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Dockmission", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
         NSApp.mainMenu = mainMenu()
         // asks macOS to show its own permission prompt; only the user can grant it
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         // for the pictures on the cards; macOS prompts only the first time, and cards work without it
         let pictures = CGRequestScreenCaptureAccess()
+        // macOS lists an app under Screen Recording only after it tries a capture
+        if !pictures { Task { _ = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) } }
         watchStalls(stalled: {
-            log("stall: not responding, saving WindowGrid-stall.txt")
+            log("stall: not responding, saving Dockmission-stall.txt")
             saveSample()
         }, recovered: { log("stall: responding again after \(String(format: "%.1f", $0)) s") })
         log("launch: hotkey \(settingsModel.shortcutWorks), swipe \(swipes), accessibility \(trusted), screen recording \(pictures)")
@@ -87,7 +90,7 @@ final class GridPanel: NSPanel {
         }
         desktopChanged()
         // without it nothing works, so show where to allow it
-        if !trusted { showSettings() }
+        if !trusted || !pictures { showSettings() }
     }
 
     @discardableResult
@@ -107,7 +110,7 @@ final class GridPanel: NSPanel {
         let main = NSMenu()
         let app = NSMenu()
         add("Settings…", #selector(showSettings), ",", to: app)
-        app.addItem(withTitle: "Quit WindowGrid", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Quit Dockmission", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         for menu in [app, window] { main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu }
@@ -154,8 +157,9 @@ final class GridPanel: NSPanel {
         dock.attach()
         let records = windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])[app.processIdentifier] ?? 0
         Task {
-            let reading = await Task.detached { readWindows(of: app, records: records, patient: false) }.value
-            if let entry = merge(reading) { await rememberPreviews(of: entry) }
+            let seen = remembered(app)
+            let reading = await Task.detached { readWindows(of: app, records: records, patient: false, remembered: seen) }.value
+            if let entry = merge(reading) { await picture(entry) }
         }
     }
 
@@ -174,11 +178,19 @@ final class GridPanel: NSPanel {
             forgetPreviews(allBut: apps)
             // picture the app being visited now, so its cards are ready the next time the grid opens
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            if let entry = apps.compactMap({ $0 }).first(where: { $0.id == front }) { await rememberPreviews(of: entry) }
+            if let entry = apps.compactMap({ $0 }).first(where: { $0.id == front }) { await picture(entry) }
         }
     }
 
     private var scanning = false
+    private var pictured: [pid_t: Date] = [:]
+
+    /// Background pictures of the app being visited, at most every few seconds each: quick switching must not capture every time.
+    private func picture(_ entry: AppWindows) async {
+        if let last = pictured[entry.id], Date().timeIntervalSince(last) < 5 { return }
+        pictured[entry.id] = Date()
+        await rememberPreviews(of: entry)
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         show()
@@ -240,7 +252,7 @@ final class GridPanel: NSPanel {
     }
 }
 
-@main struct WindowGridApp {
+@main struct DockmissionApp {
     @MainActor static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()

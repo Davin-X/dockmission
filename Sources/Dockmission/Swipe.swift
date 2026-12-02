@@ -84,7 +84,7 @@ private let frameArrived: FrameCallback = { device, touches, count, time, _ in
 }
 
 /// Calls `action` on the main thread after each swipe. False when the framework or a trackpad is not there.
-// shortcut: trackpads are found once; one connected later (and maybe any after sleep) needs a WindowGrid restart.
+// shortcut: trackpads are found once; one connected later (and maybe any after sleep) needs a Dockmission restart.
 func watchSwipes(_ action: @escaping () -> Void) -> Bool {
     guard let library = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW),
           let create = dlsym(library, "MTDeviceCreateList"),
