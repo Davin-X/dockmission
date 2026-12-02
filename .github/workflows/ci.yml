@@ -1,0 +1,25 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release-build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the build number counts commits
+      - run: scripts/release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Dockmission
+          path: Dockmission-*.zip
+          if-no-files-found: error
+          retention-days: 14

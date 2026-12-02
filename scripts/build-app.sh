@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds Dockmission.app in the repo folder.
+# Builds Dockmission.app in the repo folder. Arguments go to swift build.
 set -eu
 cd "$(dirname "$0")/.."
 . scripts/xcode-env.sh
-swift build -c release
-bin="$(swift build -c release --show-bin-path)/Dockmission"
+swift build -c release "$@"
+bin="$(swift build -c release "$@" --show-bin-path)/Dockmission"
 rm -rf Dockmission.app
 mkdir -p Dockmission.app/Contents/MacOS Dockmission.app/Contents/Resources
 cp "$bin" Dockmission.app/Contents/MacOS/Dockmission

@@ -1,5 +1,6 @@
 .build/
 *.app
+*.zip
 .DS_Store
 # personal copy of a photo, keep it out of git
 design/wallpaper.jpg

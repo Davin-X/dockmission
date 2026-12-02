@@ -9,15 +9,32 @@
 Swipe up with three or four fingers (or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>) and see every app and window at once.
 Point at an app in the Dock and its windows pop up above the icon.
 
+[![CI](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-orange?logo=swift)
 ![Private repo](https://img.shields.io/badge/status-personal%20project-blue)
 
-<img src="assets/demo.gif" alt="The Dockmission grid: hovering apps fans out their windows, and resting on a card shows a large preview" width="900">
-
 </div>
 
 ---
+
+## Demo
+
+### Mission grid
+
+Every app and window at once.
+
+<img src="assets/demo.gif" alt="The Dockmission grid: hovering apps fans out their windows, and resting on a card shows a large preview" width="900">
+
+**Rest on a card** to read the window before you switch to it.
+
+<img src="assets/preview.jpg" alt="Two window cards fanned out from an app, with a large preview of the chosen one" width="900">
+
+### Dock cards
+
+**Point at the Dock** to get the same cards above the icon. Rest on one and the preview opens medium, then large (or choose only one, or neither, in Settings).
+
+<img src="assets/dock.gif" alt="Pointing along the Dock shows window cards; resting on a card opens a medium preview, then a large one" width="900">
 
 ## Why
 
@@ -34,19 +51,23 @@ Mission Control reshuffles your windows every time you open it. Dockmission does
 | **Keyboard first** | Letters pick an app, numbers pick a window, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
 | **Stable seats** | Closing a window leaves its seat empty. The app's next window takes the first empty seat. |
 
-## See it
-
-**Rest on a card** to read the window before you switch to it.
-
-<img src="assets/preview.jpg" alt="Two window cards fanned out from an app, with a large preview of the chosen one" width="900">
-
-**Point at the Dock** to get the same cards above the icon. Rest on one and the preview opens medium, then large (or choose only one, or neither, in Settings).
-
-<img src="assets/dock.gif" alt="Pointing along the Dock shows window cards; resting on a card opens a medium preview, then a large one" width="900">
-
 ## Quick start
 
-Needs **macOS 14+** and **Xcode** (the Command Line Tools alone cannot build it).
+Needs **macOS 14+**, on Apple silicon or Intel. There are two ways to get Dockmission:
+
+| | Install from the zip | Build from source |
+|---|---|---|
+| **Xcode needed** | No | Yes (the Command Line Tools alone cannot build it) |
+| **First opening** | Blocked by macOS until you choose **Open Anyway** | Opens normally |
+| **Updating** | Quit, then replace the app with the newer one | `git pull`, then `scripts/dev.sh` |
+
+### Install from the zip
+
+1. Get `Dockmission-<version>.zip` from someone who built it with `scripts/release.sh`. No download is published yet.
+2. Unzip it, move `Dockmission.app` to Applications and open it.
+3. The app is not notarized by Apple, so macOS blocks it the first time: go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+### Build from source
 
 ```bash
 git clone https://github.com/Davin-X/dockmission.git
@@ -111,7 +132,7 @@ Sources/Dockmission/
   Swipe.swift       trackpad swipe up (private framework)
   Stall.swift       records what the app was doing when it stopped responding
 Tests/DockmissionTests/   unit tests
-scripts/                  dev.sh, build-app.sh, make-cert.sh, make-icon.swift
+scripts/                  dev.sh, build-app.sh, release.sh, make-cert.sh, make-icon.swift
 design/index.html         the design mockup
 ```
 
@@ -122,6 +143,7 @@ scripts/dev.sh      # tests, build, restart. A failing test leaves the running a
 swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails on a SwiftUI macro)
 ```
 
+- GitHub Actions runs `scripts/release.sh` on pull requests and on `main`, and keeps the zip for 14 days. That zip is signed ad hoc, so macOS asks for the permissions again after installing it.
 - The version is set in `scripts/build-app.sh`. The icon is `assets/AppIcon.icns`, redrawn with `swift scripts/make-icon.swift` (the README logo `assets/icon.png` is a 256 px export of it).
 - `scripts/make-cert.sh` adds a `Dockmission Dev` certificate to your login keychain so builds get a stable signature and macOS keeps your permissions. If macOS asks whether `codesign` may use the key, enter your Mac password and choose **Always Allow**. It is for local builds only, not for giving the app to others.
 - Opening at login starts the copy of the app you switched it on from.
@@ -132,4 +154,8 @@ swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails
 
 ## Distribution
 
-There is no update check and no signed download yet. Giving the app to another Mac needs a paid Apple Developer membership (Developer ID and notarization); until then, other Macs will show an unidentified-developer warning.
+```bash
+scripts/release.sh   # tests, then builds Dockmission-<version>.zip for Apple silicon and Intel
+```
+
+There is no update check. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
