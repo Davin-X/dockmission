@@ -59,7 +59,7 @@ Needs **macOS 14+**, on Apple silicon or Intel. There are two ways to get Dockmi
 |---|---|---|
 | **Xcode needed** | No | Yes (the Command Line Tools alone cannot build it) |
 | **First opening** | Blocked by macOS until you choose **Open Anyway** | Opens normally |
-| **Updating** | Quit, then replace the app with the newer one | `git pull`, then `scripts/dev.sh` |
+| **Updating** | The menu bar menu says when there is a newer release: quit, then replace the app with it | `git pull`, then `scripts/dev.sh` |
 
 ### Install from the zip
 
@@ -116,7 +116,7 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 | Hold `Space` | See the pointed-at window large |
 | Arrows, `Return`, `Esc` | Move, open, go back or close |
 
-Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, Dock cards, what resting on a card does, both permissions, and opening at login.
+Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, Dock cards, what resting on a card does, both permissions, opening at login, and the update check.
 
 ## Good to know
 
@@ -124,6 +124,10 @@ Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd
 - Seats are kept in memory only and start over when Dockmission restarts.
 - Dock cards work for a Dock at the bottom or the side, on any screen, and only for apps with a window Dockmission has seen.
 - The background is your desktop picture, as in Mission Control. Without Screen Recording it is a blur of what is behind the grid, which can include open windows. Settings also offers Blur and Solid.
+
+### Updates and the network
+
+At launch and about once a day Dockmission asks `api.github.com` for its latest release. If that is newer, the menu bar menu shows **Update available**, which opens the releases page; nothing is downloaded or installed for you. **Check for Updates…** in the same menu asks right away. GitHub sees your IP address and the usual request headers, which include the app's name and build number and the version of macOS's network layer and kernel (from which the macOS version can be told). This is the only thing Dockmission itself sends over the network, and **Check for updates automatically** in Settings turns the automatic asking off.
 
 ### Private APIs
 
@@ -145,6 +149,7 @@ Sources/Dockmission/
   Settings.swift    the Settings window and saved choices
   HotKey.swift      the system-wide shortcut
   Swipe.swift       trackpad swipes (private framework)
+  Updates.swift     asking GitHub for a newer release
   Stall.swift       records what the app was doing when it stopped responding
 Tests/DockmissionTests/   unit tests
 scripts/                  dev.sh, build-app.sh, release.sh, make-cert.sh, make-icon.swift
@@ -173,7 +178,7 @@ swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails
 scripts/release.sh   # tests, then builds Dockmission-<version>.zip for Apple silicon and Intel
 ```
 
-There is no update check. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
+Tag each release with its version, such as `v0.2.0`: the update check ignores any other form. Publish it as a normal release: the check does not see drafts or pre-releases. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
 
 ## License
 

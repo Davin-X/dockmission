@@ -4,9 +4,10 @@ import SwiftUI
 
 /// Choices kept between launches. `CardRest` and `Shortcut` keep their own.
 enum Prefs {
-    static let swipeKey = "swipe", dockCardsKey = "dockCards"
+    static let swipeKey = "swipe", dockCardsKey = "dockCards", updatesKey = "checkForUpdates"
     static var swipe: Bool { isOn(swipeKey) }
     static var dockCards: Bool { isOn(dockCardsKey) }
+    static var updates: Bool { isOn(updatesKey) }
     static let swipeFingersKey = "swipeFingers"
     /// Read on every touch frame, so macOS's own settings are looked at only once.
     private static let suggested = suggestedFingers(taken: swipesTakenByMacOS())
@@ -14,7 +15,7 @@ enum Prefs {
         let saved = UserDefaults.standard.integer(forKey: swipeFingersKey)
         return saved == 3 || saved == 4 ? saved : suggested
     }
-    /// Both are on until switched off.
+    /// All are on until switched off.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
 }
 
@@ -134,6 +135,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.swipeFingersKey) private var swipeFingers = Prefs.swipeFingers
     @AppStorage(Background.key) private var background = Background.wallpaper
     @AppStorage(Prefs.dockCardsKey) private var dockCards = true
+    @AppStorage(Prefs.updatesKey) private var updates = true
     @AppStorage(CardRest.key) private var cardRest = CardRest.steps.rawValue
 
     var body: some View {
@@ -195,6 +197,11 @@ struct SettingsView: View {
                     }
                 }
                 if let note = model.loginNote { caption(note) }
+                Toggle(isOn: $updates) {
+                    Text("Check for updates automatically")
+                    caption("Asks GitHub once a day. A newer version shows in the menu bar menu.")
+                }
+                .onChange(of: updates) { Task { await checkForUpdates() } }
                 LabeledContent {
                     Button("Show in Finder") {
                         let logs = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Dockmission.log")
