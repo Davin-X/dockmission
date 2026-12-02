@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A window switcher for macOS with a stable app grid, window previews, cards above the Dock and a trackpad swipe.">
+<title>Dockmission · A window switcher for macOS</title>
+<link rel="canonical" href="https://davin-x.github.io/dockmission/">
+<meta name="theme-color" content="#faf6f0">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dockmission">
+<meta property="og:title" content="Dockmission for macOS">
+<meta property="og:description" content="Mission Control where every window keeps its seat.">
+<meta property="og:url" content="https://davin-x.github.io/dockmission/">
+<meta property="og:image" content="https://davin-x.github.io/dockmission/preview.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="1062">
+<meta property="og:image:alt" content="Five window cards fanned out from the Preview app, with a preview of the chosen one">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><a class="brand" href="#main"><img src="apple-touch-icon.png" alt="" width="40" height="40">Dockmission</a>
+<nav aria-label="Page"><a href="#features">Features</a><a href="#install">Install</a><a href="#keys">Keys</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/dockmission">Source<span aria-hidden="true"> ↗</span></a></nav></header>
+<main id="main">
+<section class="hero">
+<img src="icon.png" alt="" width="112" height="112">
+<h1>Mission Control where every window keeps its <em>seat.</em></h1>
+<p>Swipe up on the trackpad, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>. One icon per running app fills the screen, and your windows fan out as cards in a place they keep.</p>
+<a class="button" href="https://github.com/Davin-X/dockmission/releases/latest">Download for macOS ↗</a>
+<p class="small">Free and open source · macOS 14 or later · Apple silicon and Intel</p>
+<img class="shot" src="demo.gif" width="960" height="624" alt="The Dockmission grid: an app fans out its windows, resting on a card shows a preview, and search finds a window by its title">
+</section>
+
+<section class="chapter" id="features"><h2>Features</h2><div>
+<h3>Full grid</h3><p>Every running app with windows, alphabetical the first time, then in the same order. When an app quits, the ones after it move up.</p>
+<h3>Window cards</h3><p>Hover or click an app to fan out its windows, with pictures of each one.</p>
+<img class="shot" src="preview.jpg" width="1600" height="1062" loading="lazy" alt="Five window cards fanned out from the Preview app, with a preview of the chosen one">
+<h3>Dock cards</h3><p>Point at an app in the Dock to see its windows above or beside the icon. Rest on a card for a medium, then a large preview.</p>
+<img class="shot" src="dock.gif" width="1100" height="1046" loading="lazy" alt="Pointing along the Dock shows window cards with a label naming their app; resting on a card opens a medium preview, then a large one">
+<h3>Keyboard first</h3><p>Letters pick an app, numbers pick a window, <kbd>/</kbd> searches, <kbd>Space</kbd> previews.</p>
+<h3>Stable seats</h3><p>A window you close in its app leaves its seat empty, and the app’s next window takes the first empty seat.</p>
+</div></section>
+
+<section class="chapter" id="install"><h2>Install</h2><div>
+<ol>
+<li>Download <code>Dockmission-&lt;version&gt;.dmg</code> from the <a href="https://github.com/Davin-X/dockmission/releases/latest">latest release</a>.</li>
+<li>Open it, drag <b>Dockmission.app</b> onto <b>Applications</b>, then eject the disk image.</li>
+<li>Open the app. It is not notarized (Apple’s malware check), so macOS blocks it the first time. Click <b>Done</b>, not <b>Move to Bin</b>.</li>
+<li>Allow it once. On macOS 15 or later, open <b>System Settings → Privacy &amp; Security</b>, scroll to <b>Security</b> and click <b>Open Anyway</b>. On macOS 14, Control-click the app in Applications, choose <b>Open</b>, then <b>Open</b> again.</li>
+<li>Allow the permissions below.</li>
+</ol>
+<p>If <b>Open Anyway</b> is not there, you can remove the download mark in Terminal. Either way you are skipping Apple’s check, so only do it for a copy from someone you trust. Leave Gatekeeper itself switched on.</p>
+<pre><code>xattr -dr com.apple.quarantine /Applications/Dockmission.app</code></pre>
+<h3>Permissions</h3>
+<p><b>Accessibility</b> (required): reading, raising, closing and minimising windows.</p>
+<p><b>Screen Recording</b> (optional): the window pictures on the cards. Quit and reopen the app after granting it. Pictures stay in memory and are never saved.</p>
+<p>Prefer to build it yourself? Follow <a href="https://github.com/Davin-X/dockmission#build-from-source">Build from source</a>.</p>
+</div></section>
+
+<section class="chapter" id="keys"><h2>Keys</h2><div><dl>
+<dt><kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd> or 3/4-finger swipe up</dt><dd>Open the grid (shortcut changeable in Settings)</dd>
+<dt>3/4-finger swipe down</dt><dd>Close the grid</dd>
+<dt>Letter, then number</dt><dd>Pick an app, then a window</dd>
+<dt><kbd>/</kbd></dt><dd>Search app names and window titles</dd>
+<dt>Hold <kbd>Space</kbd></dt><dd>See the pointed-at window large</dd>
+<dt>Arrows, <kbd>Return</kbd>, <kbd>Esc</kbd></dt><dd>Move, open, go back or close</dd>
+</dl></div></section>
+
+<section class="chapter" id="questions"><h2>Common questions</h2><div>
+<details><summary>Why does an app say “not seen yet”?</summary><p>macOS only lists windows on the current desktop, so Dockmission remembers the ones it has seen. Clicking the app opens it.</p></details>
+<details><summary>Do seats survive a restart?</summary><p>No. Seats are kept in memory and start over when Dockmission restarts.</p></details>
+<details><summary>What does it send over the network?</summary><p>Only an update check: at launch and about once a day it asks <code>api.github.com</code> for the latest release. GitHub sees your IP address and the usual request headers, which include the app’s name and build number and system version details. Nothing is downloaded or installed for you, and the automatic check can be turned off in Settings.</p></details>
+<details><summary>Does it use private APIs?</summary><p>Yes, for the trackpad swipe and for matching window pictures, so a macOS update can break them. The <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd> shortcut does not depend on the swipe. <a href="https://github.com/Davin-X/dockmission#private-apis">Details</a>.</p></details>
+</div></section>
+</main>
+<footer><span>Dockmission for macOS · not affiliated with Apple</span><span><a href="https://github.com/Davin-X/dockmission">Source</a> · <a href="https://github.com/Davin-X/dockmission/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/Davin-X/dockmission/issues">Report an issue</a></span></footer>
+</body></html>
