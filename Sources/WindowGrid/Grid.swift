@@ -34,6 +34,8 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     var cardCursor: Int?
     /// Cards opened by a click or the keys stay when the pointer wanders off.
     private(set) var pinned = false
+    /// Where the open app's cards are, so a pointer over another app's icon between them is known not to be on a card.
+    @ObservationIgnored var cards: [CGRect] = []
     /// Where the pointer may be without closing the open cards. Set by the view that draws them.
     @ObservationIgnored var zone: CGRect?
     var screenWidth: CGFloat = 1440
@@ -106,6 +108,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
             cancelTyped()
             cardCursor = nil
             zone = nil
+            cards = []
             if let slot, let entry = apps[slot] { loadPreviews(of: entry) }
         }
         pinned = pin && slot != nil
@@ -138,6 +141,11 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     func pointer(at point: CGPoint) {
         lastPoint = point
         if let rested = restedAt, hypot(point.x - rested.x, point.y - rested.y) > 14 { endRest() }
+        // by position, as tile hover events go missing under and beside open cards
+        if let open, query.isEmpty, !cards.contains(where: { $0.contains(point) }),
+           let slot = iconFrames.first(where: { $0.key != open && $0.value.contains(point) })?.key, apps[slot]?.seats.isEmpty == false {
+            hover(app: slot)
+        }
         guard !pinned, let zone else { return }
         if zone.contains(point) {
             closing?.cancel()
@@ -166,6 +174,13 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
         } else {
             show(slot, because: "icon clicked", pin: true)
         }
+    }
+
+    /// A click on the icon: one live window leaves nothing to choose, so go straight to it. Keys keep `choose`.
+    func click(app slot: Int) {
+        if let entry = apps[slot], entry.windows.count == 1, let only = entry.windows.first, only.here, !only.minimized {
+            pick(only, of: entry.app)
+        } else { choose(app: slot) }
     }
 
     func pick(_ window: Window, of app: NSRunningApplication) {
@@ -535,7 +550,7 @@ struct GridView: View {
 
     private func appIcon(_ entry: AppWindows, slot: Int, size: CGFloat) -> some View {
         let count = entry.windows.count
-        return Button { model.choose(app: slot) } label: {
+        return Button { model.click(app: slot) } label: {
             VStack(spacing: 8) {
                 ZStack(alignment: .bottom) {
                     miniShelf(entry, model: model, size: size)
@@ -815,6 +830,7 @@ private struct FanView: View {
                 CGRect(x: hand.origin.x + (spot.x - card.width / 2) * hand.scale, y: hand.origin.y + (spot.y - card.height / 2) * hand.scale,
                        width: card.width * hand.scale, height: card.height * hand.scale)
             }
+            model.cards = cards
             model.zone = hoverZone(icon: icon, cards: cards.dropFirst().reduce(cards[0]) { $0.union($1) })
         }
         return ZStack {

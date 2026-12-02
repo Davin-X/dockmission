@@ -152,8 +152,10 @@ final class GridPanel: NSPanel {
         guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app.activationPolicy == .regular,
               app.processIdentifier != getpid() else { return }
         dock.attach()
-        if let entry = listWindows(of: app, records: windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])[app.processIdentifier] ?? 0) {
-            Task { await rememberPreviews(of: entry) }
+        let records = windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])[app.processIdentifier] ?? 0
+        Task {
+            let reading = await Task.detached { readWindows(of: app, records: records, patient: false) }.value
+            if let entry = merge(reading) { await rememberPreviews(of: entry) }
         }
     }
 
@@ -163,15 +165,20 @@ final class GridPanel: NSPanel {
         guard AXIsProcessTrusted() else { return }
         // again on every change: the Dock may have restarted, or access may only just have been granted
         dock.attach()
-        let apps = listWindows(patient: false)
-        // also here, for those who only use the Dock cards and never open the grid
-        forgetPreviews(allBut: apps)
-        // picture the app being visited now, so its cards are ready the next time the grid opens
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if let entry = apps.compactMap({ $0 }).first(where: { $0.id == front }) {
-            Task { await rememberPreviews(of: entry) }
+        if scanning { return }
+        scanning = true
+        Task {
+            let apps = await listWindowsInBackground()
+            scanning = false
+            // also here, for those who only use the Dock cards and never open the grid
+            forgetPreviews(allBut: apps)
+            // picture the app being visited now, so its cards are ready the next time the grid opens
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if let entry = apps.compactMap({ $0 }).first(where: { $0.id == front }) { await rememberPreviews(of: entry) }
         }
     }
+
+    private var scanning = false
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         show()

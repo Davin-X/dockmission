@@ -35,6 +35,20 @@ import Testing
     #expect(model.open == 0)
 }
 
+@MainActor @Test func clickingALoneLiveWindowSwitchesStraightToIt() {
+    func window(minimized: Bool = false, here: Bool = true) -> Window {
+        Window(id: 7, title: "Only", minimized: minimized, element: AXUIElementCreateSystemWide(), here: here)
+    }
+    var picked = 0
+    for (seat, expected) in [(window(), 1), (window(minimized: true), 0), (window(here: false), 0)] {
+        let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [seat], extra: 0)]) {}
+        model.switcher = { _, _ in picked += 1 }
+        model.click(app: 0)
+        #expect(picked == expected)
+        picked = 0
+    }
+}
+
 @MainActor private func sample(closed: @escaping () -> Void = {}) -> GridModel {
     func window(_ id: Int, _ title: String) -> Window {
         Window(id: id, title: title, minimized: false, element: AXUIElementCreateSystemWide())
@@ -161,4 +175,21 @@ import Testing
 @Test func aWindowIsNotBroughtForwardOverOtherCardsOrTheGrid() {
     #expect(mayBringForward(1, showing: nil, gridUp: false) && mayBringForward(1, showing: 1, gridUp: false))
     #expect(!mayBringForward(1, showing: 2, gridUp: false) && !mayBringForward(1, showing: nil, gridUp: true))
+}
+
+@MainActor @Test func restingOnAnotherIconSwitchesCardsUnlessOverACard() async throws {
+    let model = sample()
+    model.iconFrames = [0: CGRect(x: 0, y: 0, width: 100, height: 100), 2: CGRect(x: 120, y: 0, width: 100, height: 100)]
+    model.hover(app: 0)
+    try await Task.sleep(for: .seconds(0.1))
+    #expect(model.open == 0)
+    // over a card that lies on the other icon: stays
+    model.cards = [CGRect(x: 110, y: 0, width: 60, height: 100)]
+    model.pointer(at: CGPoint(x: 140, y: 50))
+    try await Task.sleep(for: .seconds(0.4))
+    #expect(model.open == 0)
+    // on the part of the icon no card covers: switches, with no hover event
+    model.pointer(at: CGPoint(x: 200, y: 50))
+    try await Task.sleep(for: .seconds(0.4))
+    #expect(model.open == 2)
 }
