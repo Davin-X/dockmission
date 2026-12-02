@@ -17,9 +17,12 @@ final class GridPanel: NSPanel {
     }
 }
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var showItem: NSMenuItem!
+    private var updateItem: NSMenuItem!
+    /// Unlike a timer, keeps to once a day across sleep.
+    private let dailyUpdateCheck = NSBackgroundActivityScheduler(identifier: "io.github.davin-x.dockmission.update")
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
     private var settingsModel: SettingsModel!
     private lazy var settings = SettingsWindow(model: settingsModel)
@@ -54,12 +57,25 @@ final class GridPanel: NSPanel {
         let menu = NSMenu()
         showItem = add("", #selector(show), to: menu)
         nameShowItem()
+        menu.delegate = self
         menu.addItem(.separator())
         add("About Dockmission", #selector(showAbout), to: menu)
+        updateItem = add("", #selector(openReleases), to: menu)
+        updateItem.isHidden = true
+        add("Check for Updates…", #selector(checkNow), to: menu)
         add("Settings…", #selector(showSettings), ",", to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Dockmission", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+        dailyUpdateCheck.repeats = true
+        dailyUpdateCheck.interval = 24 * 60 * 60
+        dailyUpdateCheck.schedule { done in
+            Task {
+                await checkForUpdates()
+                done(.finished)
+            }
+        }
+        Task { await checkForUpdates() }
         NSApp.mainMenu = mainMenu()
         // asks macOS to show its own permission prompt; only the user can grant it
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
@@ -123,6 +139,44 @@ final class GridPanel: NSPanel {
         current?.cancelTyped()
         panel.orderOut(nil)
         settings.show()
+    }
+
+    /// Looked at as the menu opens, so the switch in Settings needs no telling.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        updateItem.isHidden = !Prefs.updates || newerVersion == nil
+        updateItem.title = "Update available: \(newerVersion ?? "")…"
+    }
+
+    @objc private func openReleases() {
+        panel.orderOut(nil)
+        NSWorkspace.shared.open(releasesPage)
+    }
+
+    /// Asked for from the menu, so every outcome is said, switch on or off.
+    @objc private func checkNow() {
+        Task {
+            let answered = await checkForUpdates(asked: true)
+            // an alert run from inside this task would hold up the main queue, swipes included, until closed
+            RunLoop.main.perform { MainActor.assumeIsolated { self.tellUpdate(answered) } }
+        }
+    }
+
+    private func tellUpdate(_ answered: Bool) {
+        panel.orderOut(nil)
+        let alert = NSAlert()
+        let found = answered ? newerVersion : nil
+        if !answered {
+            alert.messageText = "Could not check for updates"
+            alert.informativeText = "GitHub gave no release. Try again later."
+        } else if let found {
+            alert.messageText = "Dockmission \(found) is available"
+            alert.addButton(withTitle: "Open Releases Page")
+            alert.addButton(withTitle: "Later")
+        } else {
+            alert.messageText = "Dockmission is up to date"
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn, found != nil { openReleases() }
     }
 
     @objc private func showAbout() {
