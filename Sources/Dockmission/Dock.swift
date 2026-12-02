@@ -25,6 +25,8 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
     /// What the panel shows now; nil while it is closed or fading out.
     private var shown: (model: GridModel, entry: AppWindows, icon: CGRect, zone: CGRect)?
     private var cards: [Int: CGRect] = [:]
+    /// The icon the labelled cards stand on, as Accessibility gives it, and their view for a label that far along; nil without a label.
+    private var standing: (spot: CGRect, view: (CGFloat) -> AnyView)?
     private var pointed: Int?
     /// Set by clicking "+ more": the scrolling list of every window, until the cards close.
     private var expanded = false
@@ -116,7 +118,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         pending?.cancel()
         guard Prefs.dockCards else { return }
         // over the cards, whatever the Dock says is not meant to replace them
-        if shown != nil && panel.frame.contains(NSEvent.mouseLocation) { return }
+        if shown != nil && isOverCards(NSEvent.mouseLocation, panel: panel.frame, labelled: standing != nil) { return }
         // nothing selected means the pointer left the Dock, perhaps for the cards: where it is decides
         guard let item = selected else { return }
         limitWait(item)
@@ -133,7 +135,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         }
     }
 
-    /// An icon with nothing to show leaves open cards alone: the pointer may only be passing it on the way to them.
+    /// Resting on an icon with nothing to show closes open cards, which belong to the app the pointer has left.
     private func show(_ item: AXUIElement) async {
         // cards placed from a Dock that is still hidden would land on top of it
         var spot = frame(of: item)
@@ -145,16 +147,21 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         }
         guard !busy() else { return }
         guard let current = selected, CFEqual(current, item) else { return log("dock: pointer moved on") }
-        guard isApp(item) else { return log("dock: not an app icon") }
+        guard isApp(item) else { return leave("not an app icon") }
         guard let site = dockSite() else { return log("dock: no Dock position") }
-        guard let app = running(item) else { return log("dock: icon matches no running app") }
+        guard let app = running(item) else { return leave("icon matches no running app") }
         guard app.processIdentifier != getpid(), let spot else { return log("dock: no icon position") }
         guard hasSlidIn(spot, on: site.ax) else { return log("dock: icon still off screen \(spot.integral)") }
         // a frozen app must not freeze us; its remembered windows still show
         guard let entry = listWindows(of: app, patient: false), !entry.windows.isEmpty
-        else { return log("dock: no windows seen for \(app.localizedName ?? "?")") }
+        else { return leave("no windows seen for \(app.localizedName ?? "?")") }
         hovered = item
         present(entry, icon: spot, keeping: nil)
+    }
+
+    private func leave(_ why: String) {
+        log("dock: \(why)")
+        hide(why)
     }
 
     /// Draws the cards, or redraws them in place. An open panel glides to its new place instead of blinking.
@@ -167,9 +174,18 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         // past 14 windows the last card of the hand reads "+ more", and opens the full list
         let capped = count > dockHandMost && !expanded
         let hand = count <= dockHandMost || capped ? dockHand(count: capped ? dockHandMost : count, screenWidth: site.screen.width) : nil
-        let place = dockPanelFrame(item: spot, size: hand?.size ?? dockPanelSize(count: count, columns: columns),
-                                   mainHeight: main.frame.height, screen: site.screen, edge: site.edge)
-        let view = AnyView(DockCards(model: model, entry: entry, columns: columns, hand: hand?.spots, more: capped ? count - (dockHandMost - 1) : 0,
+        // shortcut: the label points down only, so cards beside a side Dock have none; draw a sideways one if asked for
+        let labelled = hand != nil && site.edge == .bottom
+        var size = hand?.size ?? dockPanelSize(count: count, columns: columns)
+        if labelled { size.height += dockLabelRoom }
+        // the label reaches down to the icon, over the Dock's own name tag
+        let place = dockPanelFrame(item: spot, size: size, mainHeight: main.frame.height, screen: site.screen,
+                                   edge: site.edge, gap: labelled ? dockLabelGap : 12)
+        let id = UUID()
+        let width = place.panel.width
+        let view: (CGFloat) -> AnyView = { [weak self] at in
+            AnyView(DockCards(model: model, entry: entry, columns: columns, hand: hand?.spots, more: capped ? count - (dockHandMost - 1) : 0,
+                                     label: labelled ? (at: at, width: width) : nil,
                                      expand: { [weak self] in
                                          guard let self, let now = shown else { return }
                                          expanded = true
@@ -177,13 +193,15 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
                                      },
                                      close: { [weak self] in self?.close($0) },
                                      minimise: { [weak self] in self?.minimise($0) },
-                                     placed: { [weak self] in self?.cards[$0] = $1 }).id(UUID()))
+                                     placed: { [weak self] in self?.cards[$0] = $1 }).id(id))
+        }
+        standing = labelled ? (spot, view) : nil
         if old == nil { log("dock: showing \(entry.name), \(entry.windows.count) windows, icon \(place.icon.integral), cards \(place.panel.integral)") }
         cards = [:]
         if let host = panel.contentView as? FirstClickView {
-            host.rootView = view
+            host.rootView = view(place.icon.midX - place.panel.minX)
         } else {
-            let host = FirstClickView(rootView: view)
+            let host = FirstClickView(rootView: view(place.icon.midX - place.panel.minX))
             // the panel's size is ours to set, and to animate
             host.sizingOptions = []
             panel.contentView = host
@@ -248,9 +266,15 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         }
         watching = Task { [weak self] in
             var outside = 0
+            var zone = zone, panelFrame = panelFrame
+            var last: CGRect?
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(0.1))
                 if Task.isCancelled { return }
+                if let moved = self?.settle(panelFrame, last: &last) {
+                    panelFrame = moved.panel
+                    zone = zone.union(moved.zone)
+                }
                 let at = NSEvent.mouseLocation
                 outside = zone.contains(at) ? 0 : outside + 1
                 if outside == 3 { self?.hide("pointer at \(Int(at.x)),\(Int(at.y)) left \(zone.integral)") }
@@ -263,6 +287,29 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
                             panelFrame: panelFrame)
             }
         }
+    }
+
+    /// The Dock shrinks the icon once the pointer leaves it, and grows it again on return: labelled cards follow it
+    /// down and up. Nil when they stay where they are.
+    private func settle(_ panelFrame: CGRect, last: inout CGRect?) -> (panel: CGRect, zone: CGRect)? {
+        guard let standing, let hovered, let now = shown, let spot = frame(of: hovered),
+              let site = dockSite(), let main = NSScreen.screens.first else { return nil }
+        defer { last = spot }
+        // only a frame that has stopped changing, so the cards move once rather than chase the Dock's animation;
+        // a Dock sliding out of sight takes nothing with it
+        guard spot == last, abs(spot.minY - standing.spot.minY) > 8, hasSlidIn(spot, on: site.ax) else { return nil }
+        let place = dockPanelFrame(item: spot, size: panelFrame.size, mainHeight: main.frame.height, screen: site.screen,
+                                   gap: dockLabelGap)
+        let panelFrame = CGRect(x: panelFrame.minX, y: place.panel.minY, width: panelFrame.width, height: panelFrame.height)
+        self.standing?.spot = spot
+        (panel.contentView as? FirstClickView)?.rootView = standing.view(place.icon.midX - panelFrame.minX)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16
+            panel.animator().setFrame(panelFrame, display: true)
+        }
+        let zone = hoverZone(icon: place.icon, cards: panelFrame)
+        shown = (now.model, now.entry, spot, now.zone.union(zone))
+        return (panelFrame, zone)
     }
 
     /// Highlights the card under the pointer, and once the pointer rests there shows its window as chosen in the menu.
