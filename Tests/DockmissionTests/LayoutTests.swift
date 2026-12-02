@@ -162,3 +162,14 @@ import Testing
     #expect(!showsWallpaper(["Wallpaper", "Display 1 Backstop", "Fullscreen Backdrop"]))
     #expect(!showsWallpaper([]))
 }
+
+@Test func labelStripLeavesTheNextIconToTheDock() {
+    // a resting Dock icon, and its neighbour to the left, as Accessibility gives them on a 956pt screen
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let place = dockPanelFrame(item: CGRect(x: 997, y: 880, width: 56, height: 71), size: CGSize(width: 689, height: 200),
+                               mainHeight: 956, screen: screen, gap: dockLabelGap)
+    let nextTop = CGPoint(x: 970, y: place.icon.maxY - 1)
+    #expect(place.panel.contains(nextTop))
+    #expect(!isOverCards(nextTop, panel: place.panel, labelled: true))
+    #expect(isOverCards(CGPoint(x: 970, y: place.panel.minY + 100), panel: place.panel, labelled: true))
+}

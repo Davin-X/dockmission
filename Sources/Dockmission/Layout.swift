@@ -19,6 +19,15 @@ func dockPanelSize(count: Int, columns: Int) -> CGSize {
 
 /// Past this many windows the Dock lists them in a scrolling grid instead of a hand, which would not fit above the Dock.
 let dockHandMost = 14
+/// Extra room under a fan of cards for the app's label.
+let dockLabelRoom: CGFloat = 22
+/// How far above its icon the label's point ends; a little into the icon's frame, so the two look joined.
+let dockLabelGap: CGFloat = -10
+/// Whether the pointer is on the cards. The label's strip does not count: it lies over the tops of the icons,
+/// where the Dock must still be heard when the pointer moves on to another app.
+func isOverCards(_ point: CGPoint, panel: CGRect, labelled: Bool) -> Bool {
+    panel.contains(point) && (!labelled || point.y >= panel.minY + dockLabelRoom)
+}
 
 /// Dock cards fanned like the grid's hand, in rows of seven at most: the panel's size, and each card's centre and tilt
 /// within it (y down). Windows are numbered 0... in the order shown.
@@ -112,11 +121,11 @@ func hasSlidIn(_ item: CGRect, on screen: CGRect) -> Bool { screen.insetBy(dx: -
 /// gives it, y down from the top of the main screen (`mainHeight` tall); the result and `screen` are window
 /// coordinates, y up.
 func dockPanelFrame(item: CGRect, size: CGSize, mainHeight: CGFloat, screen: CGRect,
-                    edge: DockEdge = .bottom) -> (icon: CGRect, panel: CGRect) {
+                    edge: DockEdge = .bottom, gap: CGFloat = 12) -> (icon: CGRect, panel: CGRect) {
     let icon = CGRect(x: item.minX, y: mainHeight - item.maxY, width: item.width, height: item.height)
     let width = min(size.width, screen.width - 16)
     if edge == .bottom {
-        let bottom = icon.maxY + 12
+        let bottom = icon.maxY + gap
         let x = max(screen.minX + 8, min(icon.midX - width / 2, screen.maxX - width - 8))
         return (icon, CGRect(x: x, y: bottom, width: width, height: min(size.height, screen.maxY - bottom - 8)))
     }

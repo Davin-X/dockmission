@@ -10,6 +10,8 @@ struct DockCards: View {
     let hand: [(center: CGPoint, tilt: Double)]?
     /// Windows left out of the hand, shown as a last "+ more" card; 0 when all are there.
     let more: Int
+    /// Where the icon is under a fan, from the panel's left, and the panel's width; nil for no label.
+    let label: (at: CGFloat, width: CGFloat)?
     let expand: () -> Void
     let close: (Window) -> Void
     let minimise: (Window) -> Void
@@ -43,7 +45,29 @@ struct DockCards: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .bottomLeading) { if let label { owner(label.at, width: label.width) } }
         .coordinateSpace(.named("dock"))
+    }
+
+    /// Ties the cards to their app, also once the pointer has left the Dock and the icon has shrunk back.
+    private func owner(_ at: CGFloat, width: CGFloat) -> some View {
+        let fill = Color(white: 0.11)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                AppImage(app: entry.app, size: 22)
+                Text(entry.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+            }
+            .padding(.leading, 5).padding(.trailing, 11).frame(height: 30)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
+            // centred on the icon, but never past the panel's sides
+            .alignmentGuide(.leading) { -max(0, min(at - $0.width / 2, width - $0.width)) }
+            Path { $0.addLines([.zero, CGPoint(x: 16, y: 0), CGPoint(x: 8, y: 8)]) }
+                .fill(fill).frame(width: 16, height: 8)
+                .alignmentGuide(.leading) { _ in 8 - at }
+        }
+        .shadow(color: .black.opacity(0.4), radius: 5, y: 2)
+        .allowsHitTesting(false)
     }
 
     private var grid: some View {

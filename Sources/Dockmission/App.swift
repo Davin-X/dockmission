@@ -206,8 +206,11 @@ final class GridPanel: NSPanel {
     }
 
     /// Only the app now in front is listed: a full scan on every app switch would stall on any hung app.
-    @objc private func appActivated() {
+    @objc private func appActivated(_ note: Notification) {
         hideUnlessScreenshot("app activated")
+        let front = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        // taking a screenshot of the cards must not close them
+        if front?.bundleIdentifier != "com.apple.screencaptureui" { dock.hide("another app came forward") }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(scanFront), object: nil)
         perform(#selector(scanFront), with: nil, afterDelay: 0.3)
     }

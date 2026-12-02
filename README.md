@@ -34,7 +34,7 @@ Every app and window at once.
 
 **Point at the Dock** to get the same cards above the icon. Rest on one and the preview opens medium, then large (or choose only one, or neither, in Settings).
 
-<img src="assets/dock.gif" alt="Pointing along the Dock shows window cards; resting on a card opens a medium preview, then a large one" width="900">
+<img src="assets/dock.gif" alt="Pointing along the Dock shows window cards with a label naming their app; resting on a card opens a medium preview, then a large one" width="900">
 
 ## Why
 
@@ -47,7 +47,7 @@ Mission Control reshuffles your windows every time you open it. Dockmission does
 | **Full grid** | Every running app with windows, alphabetical the first time, then in the same order. When an app quits, the ones after it move up. |
 | **Window cards** | Hover or click an app to fan out its windows, up to 7 in a row. Past 14, a "more" card shows the rest. Cards show pictures of each window. |
 | **Dock cards** | Point at an app in the Dock to see its windows above or beside the icon. Rest on a card for a medium, then a large preview. Red and yellow buttons close or minimise. |
-| **Fast switching** | An app with one window switches straight to it on click. Resting on another app's icon swaps the open cards. |
+| **Fast switching** | An app with one window switches straight to it on click. Resting on another Dock icon swaps the open cards, or closes them if it has no windows. Switching apps closes them too. |
 | **Keyboard first** | Letters pick an app, numbers pick a window, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
 | **Stable seats** | A window you close in its app leaves its seat empty, and the app's next window takes the first empty seat. The grid's own red button moves later windows up instead. |
 
