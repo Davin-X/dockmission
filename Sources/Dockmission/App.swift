@@ -48,7 +48,7 @@ final class GridPanel: NSPanel {
                                       unregister: { [weak self] in self?.hotKey.unregister() },
                                       changed: { [weak self] in self?.nameShowItem() })
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "▦"
+        statusItem.button?.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "Dockmission")
         statusItem.button?.setAccessibilityLabel("Dockmission")
         let menu = NSMenu()
         showItem = add("", #selector(show), to: menu)
@@ -119,6 +119,8 @@ final class GridPanel: NSPanel {
 
     @objc private func showSettings() {
         dock.hide("settings opened", atOnce: true)
+        // or a half-typed window number would still pick its window
+        current?.cancelTyped()
         panel.orderOut(nil)
         settings.show()
     }
@@ -241,7 +243,7 @@ final class GridPanel: NSPanel {
             return model.key(event.keyCode, text: event.characters ?? "", isRepeat: event.isARepeat)
         }
         current = model
-        panel.contentView = NSHostingView(rootView: GridView(model: model))
+        panel.contentView = NSHostingView(rootView: GridView(model: model) { [weak self] in self?.showSettings() })
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
             panel.setFrame(screen.frame, display: true)

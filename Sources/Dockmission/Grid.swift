@@ -22,6 +22,7 @@ private struct Backdrop: NSViewRepresentable {
 
 struct GridView: View {
     let model: GridModel
+    let openSettings: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -63,8 +64,21 @@ struct GridView: View {
                 if case .active(let point) = phase { model.pointer(at: point) }
             }
             .onAppear { model.screenWidth = screen.width }
+            // clear of the menu bar and the notch
+            .overlay(alignment: .bottomTrailing) { settingsButton.padding(16) }
         }
         .ignoresSafeArea()
+    }
+
+    private var settingsButton: some View {
+        Button(action: openSettings) {
+            Label("Settings  ⌘,", systemImage: "gearshape.fill").font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(.black.opacity(0.55), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Settings")
     }
 
     private var permission: some View {
