@@ -23,30 +23,32 @@ func swipesTakenByMacOS() -> Set<Int> {
 /// Three unless macOS has it and four is free.
 func suggestedFingers(taken: Set<Int>) -> Int { taken.contains(3) && !taken.contains(4) ? 4 : 3 }
 
-/// Recognises the chosen number of fingers moving up. Fed every touch frame of one trackpad.
-struct SwipeUp {
+enum Swipe { case up, down }
+
+/// Recognises the chosen number of fingers moving up or down. Fed every touch frame of one trackpad.
+struct SwipeRecogniser {
     private var start: (at: CGPoint, time: Double)?
     /// Set once fired, or once one finger too many lands (that is a macOS gesture), until every finger lifts.
     private var done = false
 
     /// `fingers` are positions from 0 to 1 across the trackpad, y growing upward.
-    mutating func feed(_ fingers: [CGPoint], time: Double, count: Int = 3) -> Bool {
+    mutating func feed(_ fingers: [CGPoint], time: Double, count: Int = 3) -> Swipe? {
         if fingers.isEmpty { done = false }
         if fingers.count > count { done = true }
         guard fingers.count == count, !done else {
             start = nil
-            return false
+            return nil
         }
         let middle = CGPoint(x: fingers.map(\.x).reduce(0, +) / CGFloat(count), y: fingers.map(\.y).reduce(0, +) / CGFloat(count))
         // resting fingers start over, so only a quick movement counts
         guard let from = start, time - from.time < 0.8 else {
             start = (middle, time)
-            return false
+            return nil
         }
-        let up = middle.y - from.at.y
-        guard up >= 0.15, up > abs(middle.x - from.at.x) * 2 else { return false }
+        let rise = middle.y - from.at.y
+        guard abs(rise) >= 0.15, abs(rise) > abs(middle.x - from.at.x) * 2 else { return nil }
         done = true
-        return true
+        return rise > 0 ? .up : .down
     }
 }
 
@@ -76,8 +78,8 @@ private typealias Register = @convention(c) (UnsafeMutableRawPointer, FrameCallb
 private typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
 
 private let lock = NSLock()
-private var recognisers: [UnsafeMutableRawPointer?: SwipeUp] = [:]
-private var onSwipe: (() -> Void)?
+private var recognisers: [UnsafeMutableRawPointer?: SwipeRecogniser] = [:]
+private var onSwipe: ((Swipe) -> Void)?
 /// Keeps the devices alive.
 private var devices: CFArray?
 private var noted: Set<String> = []
@@ -99,16 +101,16 @@ private let frameArrived: FrameCallback = { device, touches, count, time, _ in
     }
     let wanted = Prefs.swipeFingers
     if fingers.count == wanted { noteOnce("\(wanted) fingers seen") }
-    if recognisers[device, default: SwipeUp()].feed(fingers, time: time, count: wanted), let onSwipe {
-        noteOnce("swipe up recognised")
-        DispatchQueue.main.async(execute: onSwipe)
+    if let swipe = recognisers[device, default: SwipeRecogniser()].feed(fingers, time: time, count: wanted), let onSwipe {
+        noteOnce("swipe \(swipe) recognised")
+        DispatchQueue.main.async { onSwipe(swipe) }
     }
     return 0
 }
 
 /// Calls `action` on the main thread after each swipe. False when the framework or a trackpad is not there.
 // shortcut: trackpads are found once; one connected later (and maybe any after sleep) needs a Dockmission restart.
-func watchSwipes(_ action: @escaping () -> Void) -> Bool {
+func watchSwipes(_ action: @escaping (Swipe) -> Void) -> Bool {
     guard let library = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW),
           let create = dlsym(library, "MTDeviceCreateList"),
           let register = dlsym(library, "MTRegisterContactFrameCallback"),

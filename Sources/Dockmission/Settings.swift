@@ -150,7 +150,7 @@ struct SettingsView: View {
                 if !model.shortcutWorks && !model.recording {
                     caption("\(model.shortcut.title) is not working, as it is taken. Choose another.")
                 }
-                Toggle("Trackpad swipe up", isOn: $swipe).disabled(!model.swipeAvailable)
+                Toggle("Trackpad swipe: up opens, down closes", isOn: $swipe).disabled(!model.swipeAvailable)
                 Picker("Fingers", selection: $swipeFingers) {
                     ForEach([3, 4], id: \.self) { Text(model.swipesTaken.contains($0) ? "\($0), used by macOS" : "\($0), free").tag($0) }
                 }
