@@ -33,5 +33,6 @@ if ! security find-identity -p codesigning | grep -q "\"$identity\""; then
   identity="-"
   echo "No \"Dockmission Dev\" certificate (see README), so Accessibility must be granted again after this build."
 fi
-codesign --force --sign "$identity" Dockmission.app
+# hardened runtime: other programs cannot load their code into the app and borrow its permissions
+codesign --force --options runtime --sign "$identity" Dockmission.app
 echo "Built $PWD/Dockmission.app"
