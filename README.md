@@ -12,7 +12,7 @@ Point at an app in the Dock and its windows pop up above the icon.
 [![CI](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Davin-X/dockmission/actions/workflows/ci.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-orange?logo=swift)
-![Private repo](https://img.shields.io/badge/status-personal%20project-blue)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 </div>
 
@@ -63,9 +63,23 @@ Needs **macOS 14+**, on Apple silicon or Intel. There are two ways to get Dockmi
 
 ### Install from the zip
 
-1. Get `Dockmission-<version>.zip` from someone who built it with `scripts/release.sh`. No download is published yet.
-2. Unzip it, move `Dockmission.app` to Applications and open it.
-3. The app is not notarized by Apple, so macOS blocks it the first time: go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+1. Get `Dockmission-<version>.zip`: no download is published yet, so build it with `scripts/release.sh` or ask someone who has.
+2. Double-click the zip, then drag `Dockmission.app` into **Applications**.
+3. Open it. The app is not notarized (Apple's malware check), so macOS blocks it the first time. Click **Done**, not **Move to Bin**.
+4. Allow it, once:
+   - **macOS 15 or later:** open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to the message about Dockmission, and confirm with your password or Touch ID.
+   - **macOS 14:** in Applications, Control-click `Dockmission.app`, choose **Open**, then **Open** again.
+5. Allow the [permissions](#permissions) it asks for.
+
+If **Open Anyway** is not there, open the app again and go straight back to that page. You can instead remove the download mark in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Dockmission.app
+```
+
+Either way you are skipping Apple's check, so only do it for a copy from someone you trust. Leave Gatekeeper itself switched on.
+
+If a permission shows as on after an update but Dockmission does not have it, remove its entry with **−** in that list and add the app again.
 
 ### Build from source
 
@@ -159,3 +173,7 @@ scripts/release.sh   # tests, then builds Dockmission-<version>.zip for Apple si
 ```
 
 There is no update check. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
+
+## License
+
+[MIT](LICENSE). Dockmission is a personal project and is not affiliated with Apple. Mission Control and macOS are Apple's trademarks.
