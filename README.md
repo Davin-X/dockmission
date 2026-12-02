@@ -24,11 +24,11 @@ Point at an app in the Dock and its windows pop up above the icon.
 
 Every app and window at once.
 
-<img src="assets/demo.gif" alt="The Dockmission grid: hovering apps fans out their windows, and resting on a card shows a large preview" width="900">
+<img src="assets/demo.gif" alt="The Dockmission grid: an app fans out its windows, resting on a card shows a preview, and search finds a window by its title" width="900">
 
 **Rest on a card** to read the window before you switch to it.
 
-<img src="assets/preview.jpg" alt="Two window cards fanned out from an app, with a large preview of the chosen one" width="900">
+<img src="assets/preview.jpg" alt="Five window cards fanned out from the Preview app, with a preview of the chosen one" width="900">
 
 ### Dock cards
 
