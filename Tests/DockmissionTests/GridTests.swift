@@ -96,6 +96,37 @@ import Testing
     #expect(picked == [12, 3, 1])
 }
 
+@MainActor @Test func tabStepsThroughAppsWithoutOpeningOne() {
+    var picked: [Int] = []
+    var closes = 0
+    let window = Window(id: 7, title: "Only", minimized: false, element: AXUIElementCreateSystemWide())
+    let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [nil, window]), nil,
+                                                AppWindows(app: .current, seats: [])]) { closes += 1 }
+    model.switcher = { window, _ in picked.append(window.id) }
+    func tab(back: Bool = false) { #expect(model.key(48, text: back ? "\u{19}" : "\t")) }
+    // the first app, and its first real window
+    tab()
+    #expect(model.open == 0 && model.appCursor == 0 && model.cardCursor == 1 && model.pinned)
+    // the empty place is skipped; an app without windows is only highlighted
+    tab()
+    #expect(model.open == nil && model.appCursor == 2 && closes == 0)
+    // around the end both ways
+    tab()
+    #expect(model.open == 0)
+    tab(back: true)
+    #expect(model.appCursor == 2 && closes == 0)
+    tab(back: true)
+    _ = model.key(36)
+    #expect(picked == [7])
+    // nothing chosen yet: backwards starts at the last
+    let fresh = sample()
+    _ = fresh.key(48, text: "\u{19}")
+    #expect(fresh.open == 2 && fresh.cardCursor == 0)
+    // while searching it is taken and changes nothing
+    _ = fresh.key(0, text: "/")
+    #expect(fresh.key(48, text: "\t") && fresh.searching && fresh.query.isEmpty && fresh.open == nil)
+}
+
 @MainActor @Test func searchFindsWithoutMovingAnything() {
     var picked: [Int] = []
     var closes = 0
