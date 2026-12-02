@@ -5,6 +5,15 @@ private let appColumns = 5
 /// Pictures from earlier showings, so cards are not blank while new ones are taken and minimised windows keep theirs.
 @MainActor private var lastPreviews: [Int: CGImage] = [:]
 
+/// Only pictures of windows still listed are worth their memory.
+func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) -> [Int: Picture] {
+    let listed = Set(apps.flatMap { $0?.windows.map(\.id) ?? [] })
+    return pictures.filter { listed.contains($0.key) }
+}
+
+/// `apps` must be every app's list, or pictures of the others are dropped.
+@MainActor func forgetPreviews(allBut apps: [AppWindows?]) { lastPreviews = stillListed(lastPreviews, in: apps) }
+
 @MainActor func rememberPreviews(of entry: AppWindows, then show: @escaping @MainActor (Int, CGImage) -> Void = { _, _ in }) async {
     await capturePreviews(of: entry.windows, app: entry.id) { id, image in
         lastPreviews[id] = image
@@ -28,6 +37,8 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     /// Where the pointer may be without closing the open cards. Set by the view that draws them.
     @ObservationIgnored var zone: CGRect?
     var screenWidth: CGFloat = 1440
+    /// True once another app was asked to the front, so closing must not hand the keyboard back.
+    @ObservationIgnored private(set) var handedOver = false
     /// Replaced by tests, which cannot switch real windows.
     @ObservationIgnored var switcher: @MainActor (Window, NSRunningApplication) -> Void = switchTo
     /// As private as the titles it is matched against: never logged or saved.
@@ -65,8 +76,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     /// Takes every app's pictures as the grid opens, so they are mostly there before a hover asks for them.
     func loadAllPreviews() {
         // only here: the grid lists every app, so anything else belongs to a window that is gone
-        let listed = Set(apps.flatMap { $0?.windows.map(\.id) ?? [] })
-        lastPreviews = lastPreviews.filter { listed.contains($0.key) }
+        forgetPreviews(allBut: apps)
         Task { [weak self] in
             for entry in self?.apps.compactMap({ $0 }) ?? [] {
                 // stop once this showing of the grid is gone
@@ -145,6 +155,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
         if entry.seats.isEmpty {
             // no window seen yet, so the best we can do is bring up the app
             openApplication(entry.app)
+            handedOver = true
             close("opened an app")
         } else {
             show(slot, because: "icon clicked", pin: true)
@@ -154,6 +165,7 @@ private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1
     func pick(_ window: Window, of app: NSRunningApplication) {
         // switch while we are still the active app, so macOS lets us hand over focus
         switcher(window, app)
+        handedOver = true
         close("card picked")
     }
 
@@ -444,7 +456,7 @@ struct GridView: View {
             Text("If it already looks switched on, remove it from the list and add it again. This happens after a rebuild.")
                 .font(.callout).foregroundStyle(.secondary)
             Button("Open Accessibility settings") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                openPrivacySettings("Accessibility")
             }
             Text("Press Esc to close.").font(.callout).foregroundStyle(.secondary)
         }

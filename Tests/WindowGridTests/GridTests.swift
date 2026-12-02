@@ -140,3 +140,25 @@ import Testing
     _ = two.key(36)
     #expect(picked == [7, 20])
 }
+
+@MainActor @Test func closingHandsTheKeyboardBackUnlessAnotherAppWasChosen() {
+    let escaped = sample()
+    escaped.escape()
+    #expect(!escaped.handedOver)
+    let picked = sample()
+    picked.switcher = { _, _ in }
+    _ = picked.key(0, text: "a")
+    _ = picked.key(0, text: "1")
+    #expect(picked.handedOver)
+}
+
+@MainActor @Test func picturesOfGoneWindowsAreDropped() {
+    let window = Window(id: 3, title: "Kept", minimized: false, element: AXUIElementCreateSystemWide())
+    let apps = [nil, AppWindows(app: .current, seats: [nil, window], extra: 0)]
+    #expect(stillListed([3: "a", 4: "b"], in: apps) == [3: "a"])
+}
+
+@Test func aWindowIsNotBroughtForwardOverOtherCardsOrTheGrid() {
+    #expect(mayBringForward(1, showing: nil, gridUp: false) && mayBringForward(1, showing: 1, gridUp: false))
+    #expect(!mayBringForward(1, showing: 2, gridUp: false) && !mayBringForward(1, showing: nil, gridUp: true))
+}

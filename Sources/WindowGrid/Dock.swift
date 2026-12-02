@@ -20,6 +20,9 @@ private func frame(_ element: AXUIElement) -> CGRect? {
     return CGRect(origin: origin, size: size)
 }
 
+/// A window that did not close is brought forward only if the user has not moved on to something else of ours.
+func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gridUp && (showing == nil || showing == app) }
+
 /// Pointing at an app in the Dock shows its window cards above the icon. The Dock reports the icon under the
 /// pointer as its list's selected item.
 // shortcut: bottom Dock on the main screen only; add side placement and other screens if needed.
@@ -115,6 +118,7 @@ private func frame(_ element: AXUIElement) -> CGRect? {
 
     private func selectionChanged() {
         pending?.cancel()
+        guard Prefs.dockCards else { return }
         // over the cards, whatever the Dock says is not meant to replace them
         if shown != nil && panel.frame.contains(NSEvent.mouseLocation) { return }
         // nothing selected means the pointer left the Dock, perhaps for the cards: where it is decides
@@ -225,6 +229,7 @@ private func frame(_ element: AXUIElement) -> CGRect? {
                 if let entry, !entry.windows.isEmpty { present(entry, icon: now.icon, keeping: now.zone) }
                 else { hide("no windows left") }
             }
+            guard let self, mayBringForward(app.processIdentifier, showing: shown?.entry.id, gridUp: busy()) else { return }
             check(entry?.windows.first { $0.id == window.id && $0.here })
         }
     }

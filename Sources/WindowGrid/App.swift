@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import SwiftUI
 
 /// A borderless panel refuses the keyboard unless told otherwise.
@@ -19,8 +18,13 @@ final class GridPanel: NSPanel {
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
-    private var hotKey: EventHotKeyRef?
+    private var showItem: NSMenuItem!
+    private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
+    private var settingsModel: SettingsModel!
+    private lazy var settings = SettingsWindow(model: settingsModel)
     private weak var current: GridModel?
+    /// The app that had the keyboard before the grid opened.
+    private var previous: NSRunningApplication?
     private lazy var dock = DockPreviews { [weak self] in self?.panel.isVisible == true && NSApp.isActive }
     private lazy var panel: GridPanel = {
         let panel = GridPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -37,24 +41,24 @@ final class GridPanel: NSPanel {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let registered = registerHotKey()
         let swipes = watchSwipes { [weak self] in MainActor.assumeIsolated { self?.swiped() } }
+        settingsModel = SettingsModel(swipeAvailable: swipes,
+                                      register: { [weak self] in self?.hotKey.register($0) ?? false },
+                                      unregister: { [weak self] in self?.hotKey.unregister() },
+                                      changed: { [weak self] in self?.nameShowItem() })
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "▦"
         statusItem.button?.setAccessibilityLabel("WindowGrid")
         let menu = NSMenu()
-        menu.addItem(withTitle: registered ? "Show windows (⌃⌥G)" : "Show windows (⌃⌥G is taken)",
-                     action: #selector(show), keyEquivalent: "").target = self
-        let rests = NSMenu()
-        for rest in CardRest.allCases {
-            let item = rests.addItem(withTitle: rest.title, action: #selector(chooseCardRest), keyEquivalent: "")
-            item.target = self
-            item.representedObject = rest.rawValue
-            item.state = rest == CardRest.chosen ? .on : .off
-        }
-        menu.addItem(withTitle: "When resting on a Dock card", action: nil, keyEquivalent: "").submenu = rests
+        showItem = add("", #selector(show), to: menu)
+        nameShowItem()
+        menu.addItem(.separator())
+        add("About WindowGrid", #selector(showAbout), to: menu)
+        add("Settings…", #selector(showSettings), ",", to: menu)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit WindowGrid", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+        NSApp.mainMenu = mainMenu()
         // asks macOS to show its own permission prompt; only the user can grant it
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         // for the pictures on the cards; macOS prompts only the first time, and cards work without it
@@ -63,14 +67,18 @@ final class GridPanel: NSPanel {
             log("stall: not responding, saving WindowGrid-stall.txt")
             saveSample()
         }, recovered: { log("stall: responding again after \(String(format: "%.1f", $0)) s") })
-        log("launch: hotkey \(registered), swipe \(swipes), accessibility \(trusted), screen recording \(pictures)")
+        log("launch: hotkey \(settingsModel.shortcutWorks), swipe \(swipes), accessibility \(trusted), screen recording \(pictures)")
         // remember windows while their desktop is showing; macOS stops listing them once you leave
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             log("app lost front, grid hides if open")
-            MainActor.assumeIsolated { self?.current?.cancelTyped() }
+            MainActor.assumeIsolated {
+                self?.current?.cancelTyped()
+                // only hidden, it would come back with an old window list the next time we are in front
+                self?.panel.orderOut(nil)
+            }
         }
         // a crowded menu bar can hide the icon behind the notch, taking the settings with it
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -78,12 +86,44 @@ final class GridPanel: NSPanel {
             log("menu icon: at \(window?.frame.integral ?? .zero), on screen \(window?.occlusionState.contains(.visible) ?? false)")
         }
         desktopChanged()
+        // without it nothing works, so show where to allow it
+        if !trusted { showSettings() }
     }
 
-    @objc private func chooseCardRest(_ chosen: NSMenuItem) {
-        UserDefaults.standard.set(chosen.representedObject, forKey: CardRest.key)
-        chosen.menu?.items.forEach { $0.state = $0 === chosen ? .on : .off }
-        log("dock: card rest set to \(CardRest.chosen.rawValue)")
+    @discardableResult
+    private func add(_ title: String, _ action: Selector, _ key: String = "", to menu: NSMenu) -> NSMenuItem {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    private func nameShowItem() {
+        showItem.title = settingsModel.shortcutWorks ? "Show windows (\(settingsModel.shortcut.title))"
+            : "Show windows (\(settingsModel.shortcut.title) is taken)"
+    }
+
+    /// Never on screen, as we have no menu bar of our own, but it is what makes ⌘, ⌘W and ⌘Q work in our windows.
+    private func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        let app = NSMenu()
+        add("Settings…", #selector(showSettings), ",", to: app)
+        app.addItem(withTitle: "Quit WindowGrid", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for menu in [app, window] { main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu }
+        return main
+    }
+
+    @objc private func showSettings() {
+        dock.hide("settings opened", atOnce: true)
+        panel.orderOut(nil)
+        settings.show()
+    }
+
+    @objc private func showAbout() {
+        panel.orderOut(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
     }
 
     @objc private func desktopChanged() {
@@ -99,6 +139,8 @@ final class GridPanel: NSPanel {
         // again on every change: the Dock may have restarted, or access may only just have been granted
         dock.attach()
         let apps = listWindows()
+        // also here, for those who only use the Dock cards and never open the grid
+        forgetPreviews(allBut: apps)
         // picture the app being visited now, so its cards are ready the next time the grid opens
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if let entry = apps.compactMap({ $0 }).first(where: { $0.id == front }) {
@@ -111,27 +153,24 @@ final class GridPanel: NSPanel {
         return false
     }
 
-    private func registerHotKey() -> Bool {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.toggle() }
-            return noErr
-        }, 1, &spec, nil, nil)
-        let id = EventHotKeyID(signature: 0x5747_5244, id: 1)
-        return RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey), id,
-                                   GetApplicationEventTarget(), 0, &hotKey) == noErr
-    }
-
     func toggle() {
         if panel.isVisible && NSApp.isActive {
             log("grid closed: shortcut")
             current?.cancelTyped()
-            panel.orderOut(nil)
+            closeGrid(handBack: true)
         } else { show() }
     }
 
+    /// Without handing back, closing leaves us in front with no window, and typing goes nowhere.
+    private func closeGrid(handBack: Bool) {
+        panel.orderOut(nil)
+        guard handBack, let previous, !previous.isTerminated else { return }
+        NSApp.yieldActivation(to: previous)
+        previous.activate()
+    }
+
     private func swiped() {
-        if panel.isVisible && NSApp.isActive { return }
+        if !Prefs.swipe || panel.isVisible && NSApp.isActive { return }
         show()
         // a swipe is not an event macOS sends us, so check that it let us come to the front
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -141,9 +180,14 @@ final class GridPanel: NSPanel {
 
     @objc func show() {
         dock.hide("grid opened", atOnce: true)
+        if !(panel.isVisible && NSApp.isActive) {
+            // nil when it is us, with Settings in front: closing the grid should then leave that there
+            let front = NSWorkspace.shared.frontmostApplication
+            previous = front?.processIdentifier == getpid() ? nil : front
+        }
         let trusted = AXIsProcessTrusted()
         let model = GridModel(trusted: trusted, apps: trusted ? listWindows() : []) { [weak self] in
-            self?.panel.orderOut(nil)
+            self?.closeGrid(handBack: self?.current?.handedOver == false)
         }
         panel.onKey = { event in
             if event.type == .keyUp {

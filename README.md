@@ -2,15 +2,18 @@
 
 A Mission Control alternative where every window keeps its seat. Working name.
 
-Swipe up with three fingers, or press ⌃⌥G, to cover the screen with your apps. Hover an app (or click it) to see its windows,
+Swipe up with three fingers, or press ⌃⌥G (changeable in Settings), to cover the screen with your apps. Hover an app (or click it) to see its windows,
 as a fan for up to 7 seats and a still grid from 8. Click a window to bring it up. Arrow keys move,
 Return opens, Esc goes back or closes.
 
 - Point at a running app in the Dock to see its window cards above the icon, and click one to switch to it.
-  The card you point at grows a little. Rest on it to see a medium preview just above it, then a large one; choose one size or neither under ▦ → When resting on a Dock card. Red and yellow buttons on the card you point at close or minimise its window; if the window does
+  The card you point at grows a little. Rest on it to see a medium preview just above it, then a large one; choose one size or neither in Settings. Red and yellow buttons on the card you point at close or minimise its window; if the window does
   not close (usually because the app is asking about unsaved work), WindowGrid brings it forward.
   Only for a Dock at the bottom of the main screen, and only for apps with a window WindowGrid has seen.
   The keys and search work in the full grid only.
+- Settings (▦ → Settings…) has the keyboard shortcut, the swipe and Dock cards on or off, what resting on a card
+  does, both permissions, and opening at login. It opens by itself at launch while Accessibility is not allowed.
+  Opening at login starts the copy of the app you switched it on from, here the one in this folder.
 - Letters pick an app in grid order (A is the first place, gaps included), like clicking its icon. Then type a
   window number. Numbers work on chosen cards (letter, click or keys), not on ones opened by hovering.
 - Press / to search app names and window titles. Windows that do not match are dimmed, never moved. Return
@@ -39,7 +42,9 @@ The design mockup is `design/index.html`.
 
 ## Layout
 
-- `Sources/WindowGrid/App.swift`: menu-bar item, hotkey, full-screen panel
+- `Sources/WindowGrid/App.swift`: menus, full-screen panel, launch
+- `Sources/WindowGrid/HotKey.swift`: the system-wide keyboard shortcut
+- `Sources/WindowGrid/Settings.swift`: the Settings window and saved choices
 - `Sources/WindowGrid/Windows.swift`: listing, seats, switching, log
 - `Sources/WindowGrid/Grid.swift`: the screen (apps, fan, grid, keyboard)
 - `Sources/WindowGrid/Dock.swift`: the cards shown when you point at an app in the Dock
@@ -49,13 +54,17 @@ The design mockup is `design/index.html`.
 - `Sources/WindowGrid/Stall.swift`: records what the app was doing when it stops responding
 - `Sources/WindowGrid/Swipe.swift`: three-finger swipe up (private framework)
 
+There is no update check yet: the repo is private, and a download for another Mac needs a paid Apple Developer
+membership to be signed. Add one once there is something to share.
+
 ## Build and run
 
 Needs macOS 14 or later and Xcode (the Command Line Tools alone cannot build it).
 
     scripts/dev.sh
 
-It runs the tests, builds `WindowGrid.app` and restarts it. If a test or the build fails, the running app is
+It runs the tests, builds `WindowGrid.app` and restarts it. The version is set in `scripts/build-app.sh`; the
+app icon is `assets/AppIcon.icns`, redrawn with `swift scripts/make-icon.swift`. If a test or the build fails, the running app is
 left alone. (`scripts/build-app.sh` only builds.)
 
 Open it with `open` (or Finder), not by running the binary, so macOS gives the Accessibility

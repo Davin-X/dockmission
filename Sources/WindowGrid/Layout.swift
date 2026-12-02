@@ -27,7 +27,7 @@ func peekFrame(above panel: CGRect, screen: CGRect) -> CGRect? {
     return CGRect(x: x, y: panel.maxY + 10, width: width, height: height)
 }
 
-/// What resting on a Dock card does, chosen in the menu bar.
+/// What resting on a Dock card does, chosen in Settings.
 enum CardRest: String, CaseIterable {
     case steps, large, zoom, off
     var title: String {
