@@ -11,6 +11,15 @@ import Testing
     #expect(fanSpot(2, of: 5).y < fanSpot(0, of: 5).y)
 }
 
+@Test func dockHandHoldsEveryCard() {
+    for count in [1, 3, 7, 8, 14] {
+        let hand = dockHand(count: count, screenWidth: 1470)
+        let box = CGRect(origin: .zero, size: hand.size)
+        #expect(hand.spots.count == count)
+        #expect(hand.spots.allSatisfy { box.contains(CGRect(x: $0.center.x - dockCard.width / 2, y: $0.center.y - dockCard.height / 2, width: dockCard.width, height: dockCard.height)) })
+    }
+}
+
 @Test func fanStaysOnScreen() {
     let screen = CGSize(width: 1440, height: 900), card = CGSize(width: 122, height: 156)
     let spots = (0..<7).map { CGPoint(x: fanSpot($0, of: 7).x, y: fanSpot($0, of: 7).y) }

@@ -17,6 +17,24 @@ func dockPanelSize(count: Int, columns: Int) -> CGSize {
     return CGSize(width: CGFloat(columns) * (dockCard.width + 10) + 14, height: CGFloat(rows) * (dockCard.height + 10) + 42)
 }
 
+/// Past this many windows the Dock lists them in a scrolling grid instead of a hand, which would not fit above the Dock.
+let dockHandMost = 14
+
+/// Dock cards fanned like the grid's hand, in rows of seven at most: the panel's size, and each card's centre and tilt
+/// within it (y down). Windows are numbered 0... in the order shown.
+func dockHand(count: Int, screenWidth: CGFloat) -> (size: CGSize, spots: [(center: CGPoint, tilt: Double)]) {
+    let perRow = wallPerRow(count), rows = (count + perRow - 1) / max(1, perRow), margin: CGFloat = 16, gap: CGFloat = 24
+    let spacing = fanSpacing(seats: perRow, cardWidth: dockCard.width, screenWidth: screenWidth)
+    let width = CGFloat(perRow - 1) * spacing + dockCard.width + 48
+    let dip = fanSpot(0, of: perRow, spacing: spacing).y
+    let size = CGSize(width: width, height: 2 * margin + dockCard.height + CGFloat(rows - 1) * (dockCard.height + gap) + dip)
+    let spots = (0..<count).map { i -> (center: CGPoint, tilt: Double) in
+        let row = i / perRow, spot = fanSpot(i % perRow, of: min(perRow, count - row * perRow), spacing: spacing)
+        return (CGPoint(x: width / 2 + spot.x, y: margin + dockCard.height / 2 + CGFloat(row) * (dockCard.height + gap) + spot.y), spot.tilt)
+    }
+    return (size, spots)
+}
+
 /// Where a window is shown large: above the cards, so it never covers the one pointed at. Many rows of cards leave
 /// no room above, and then it goes over the middle of the screen, as clicks pass through it anyway.
 func peekFrame(above panel: CGRect, screen: CGRect) -> CGRect {
