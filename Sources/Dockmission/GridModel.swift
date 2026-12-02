@@ -196,11 +196,26 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
             try? await Task.sleep(for: .seconds(0.6))
             guard let self, let slot = apps.firstIndex(where: { $0?.id == app.processIdentifier }) else { return }
             let entry = app.isTerminated ? nil : listWindows(of: app, compact: closing)
-            apps[slot] = entry
-            guard let entry else { return show(nil, because: "no windows left") }
+            relist(slot, entry)
+            guard let entry else { return }
             // still there: most likely the app is asking about unsaved work, so bring that question into view,
             // but never once the user has left the grid
             if closing, NSApp.keyWindow is GridPanel, let still = entry.windows.first(where: { $0.id == window.id && $0.here }) { pick(still, of: app) }
+        }
+    }
+
+    /// Takes one app's new list. Seats may have moved, so the highlight follows its window and search matches are found afresh.
+    func relist(_ slot: Int, _ entry: AppWindows?) {
+        let picked = open == slot ? cardCursor.flatMap { apps[slot]?.seats[$0]?.id } : nil
+        apps[slot] = entry
+        if open == slot {
+            cardCursor = picked.flatMap { id in entry?.seats.firstIndex { $0?.id == id } }
+            if entry == nil { show(nil, because: "no windows left") }
+        }
+        if !query.isEmpty {
+            found = matching()
+            hit = max(0, min(hit, found.count - 1))
+            showHit()
         }
     }
 

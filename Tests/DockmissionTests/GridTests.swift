@@ -166,6 +166,37 @@ import Testing
     #expect(picked.handedOver)
 }
 
+@MainActor @Test func closingAWindowLeavesNoHighlightOrMatchOnASeatThatIsGone() {
+    var picked: [Int] = []
+    func windows(_ ids: [Int]) -> AppWindows {
+        AppWindows(app: .current, seats: ids.map { Window(id: $0, title: "Note \($0)", minimized: false, element: AXUIElementCreateSystemWide()) }, extra: 0)
+    }
+    let model = GridModel(trusted: true, apps: [windows([1, 2, 3])]) {}
+    model.switcher = { window, _ in picked.append(window.id) }
+    // the highlighted last card is closed: nothing is highlighted, and Space and Return pick nothing unchosen
+    model.choose(app: 0)
+    model.cardCursor = 2
+    model.relist(0, windows([1, 2]))
+    _ = model.key(49, text: " ")
+    #expect(model.cardCursor == nil && model.looking == nil)
+    _ = model.key(36)
+    #expect(picked.isEmpty)
+    // an earlier card is closed: the highlight stays on its window
+    model.cardCursor = 1
+    model.relist(0, windows([2]))
+    #expect(model.cardCursor == 0)
+    // while searching, the matches follow the new seats
+    _ = model.key(0, text: "/")
+    for c in "note" { _ = model.key(0, text: String(c)) }
+    model.relist(0, windows([5, 6]))
+    _ = model.key(126)
+    model.relist(0, windows([5]))
+    _ = model.key(36)
+    #expect(model.found.map(\.seat) == [0] && picked == [5])
+    model.relist(0, nil)
+    #expect(model.found.isEmpty && model.open == nil)
+}
+
 @MainActor @Test func picturesOfGoneWindowsAreDropped() {
     let window = Window(id: 3, title: "Kept", minimized: false, element: AXUIElementCreateSystemWide())
     let apps = [nil, AppWindows(app: .current, seats: [nil, window], extra: 0)]

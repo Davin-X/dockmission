@@ -90,7 +90,7 @@ final class GridPanel: NSPanel {
         }
         desktopChanged()
         // without it nothing works, so show where to allow it
-        if !trusted || !pictures { showSettings() }
+        if !trusted { showSettings() }
     }
 
     @discardableResult
@@ -235,7 +235,8 @@ final class GridPanel: NSPanel {
             previous = front?.processIdentifier == getpid() ? nil : front
         }
         let trusted = AXIsProcessTrusted()
-        let model = GridModel(trusted: trusted, apps: trusted ? listWindows() : []) { [weak self] in
+        // no longer second try for a slow app: the grid would wait on each one, and shows what it remembers instead
+        let model = GridModel(trusted: trusted, apps: trusted ? listWindows(patient: false) : []) { [weak self] in
             self?.closeGrid(handBack: self?.current?.handedOver == false)
         }
         panel.onKey = { event in

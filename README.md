@@ -24,11 +24,11 @@ Point at an app in the Dock and its windows pop up above the icon.
 
 Every app and window at once.
 
-<img src="assets/demo.gif" alt="The Dockmission grid: hovering apps fans out their windows, and resting on a card shows a large preview" width="900">
+<img src="assets/demo.gif" alt="The Dockmission grid: an app fans out its windows, resting on a card shows a preview, and search finds a window by its title" width="900">
 
 **Rest on a card** to read the window before you switch to it.
 
-<img src="assets/preview.jpg" alt="Two window cards fanned out from an app, with a large preview of the chosen one" width="900">
+<img src="assets/preview.jpg" alt="Five window cards fanned out from the Preview app, with a preview of the chosen one" width="900">
 
 ### Dock cards
 
@@ -38,18 +38,18 @@ Every app and window at once.
 
 ## Why
 
-Mission Control reshuffles your windows every time you open it. Dockmission does not. Apps keep their place in the grid, and each window keeps a **seat number** for as long as it is open, so you build muscle memory: `B`, then `2`.
+Mission Control reshuffles your windows every time you open it. Dockmission does not. Apps keep their order in the grid, and windows keep their **seat numbers**, so you build muscle memory: `B`, then `2`.
 
 ## Features
 
 | | |
 |---|---|
-| **Full grid** | Every running app, in alphabetical order, then it keeps its place. Quit apps leave a gap that a new app can take. |
-| **Window cards** | Hover or click an app to fan out its windows (up to 7), or a still grid from 8. Cards show live pictures of each window. |
+| **Full grid** | Every running app with windows, alphabetical the first time, then in the same order. When an app quits, the ones after it move up. |
+| **Window cards** | Hover or click an app to fan out its windows, up to 7 in a row. Past 14, a "more" card shows the rest. Cards show pictures of each window. |
 | **Dock cards** | Point at an app in the Dock to see its windows above or beside the icon. Rest on a card for a medium, then a large preview. Red and yellow buttons close or minimise. |
 | **Fast switching** | An app with one window switches straight to it on click. Resting on another app's icon swaps the open cards. |
 | **Keyboard first** | Letters pick an app, numbers pick a window, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
-| **Stable seats** | Closing a window leaves its seat empty. The app's next window takes the first empty seat. |
+| **Stable seats** | A window you close in its app leaves its seat empty, and the app's next window takes the first empty seat. The grid's own red button moves later windows up instead. |
 
 ## Quick start
 
@@ -99,7 +99,7 @@ Open the app with `open` or Finder, not by running the binary, so macOS gives th
 | **Accessibility** | Reading, raising, closing and minimising windows | Yes |
 | **Screen Recording** | The window pictures on the cards | No. Without it cards show the app icon and title |
 
-On first launch Dockmission asks for both and opens Settings until they are granted. If an entry is missing from the Screen Recording list, add `Dockmission.app` with **+**. After granting Screen Recording, **quit and reopen** the app.
+On first launch Dockmission asks for both. It opens Settings at launch while Accessibility is missing. If an entry is missing from the Screen Recording list, add `Dockmission.app` with **+**. After granting Screen Recording, **quit and reopen** the app.
 
 Pictures are taken when you visit an app and when the grid opens. They stay in memory and are never saved.
 
