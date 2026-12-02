@@ -18,11 +18,14 @@ func dockPanelSize(count: Int, columns: Int) -> CGSize {
     return CGSize(width: CGFloat(columns) * (dockCard.width + 10) + 14, height: CGFloat(rows) * (dockCard.height + 10) + 42)
 }
 
-/// Where a window is shown large: above the cards, so it never covers the one pointed at. Nil without room.
-// shortcut: many rows of cards leave no room and so no large view; scroll or shrink the cards if that happens often.
-func peekFrame(above panel: CGRect, screen: CGRect) -> CGRect? {
+/// Where a window is shown large: above the cards, so it never covers the one pointed at. Many rows of cards leave
+/// no room above, and then it goes over the middle of the screen, as clicks pass through it anyway.
+func peekFrame(above panel: CGRect, screen: CGRect) -> CGRect {
     let width = min(900, screen.width * 0.7), height = min(560, screen.maxY - panel.maxY - 20)
-    guard height >= 220 else { return nil }
+    guard height >= 220 else {
+        let tall = min(560, screen.height * 0.6)
+        return CGRect(x: screen.midX - width / 2, y: screen.midY - tall / 2, width: width, height: tall)
+    }
     let x = max(screen.minX + 8, min(panel.midX - width / 2, screen.maxX - width - 8))
     return CGRect(x: x, y: panel.maxY + 10, width: width, height: height)
 }

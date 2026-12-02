@@ -77,11 +77,11 @@ import Testing
     #expect(dockColumns(12, width: 800) == 4)
     #expect(dockPanelSize(count: 6, columns: 5).height == dockPanelSize(count: 10, columns: 5).height)
     let cards = CGRect(x: 8, y: 82, width: 256, height: 232)
-    let large = peekFrame(above: cards, screen: screen)!
+    let large = peekFrame(above: cards, screen: screen)
     #expect(!large.intersects(cards))
     #expect(large.minX == 8 && large.maxY <= 956)
     // four rows of cards leave no room above them
-    #expect(peekFrame(above: CGRect(x: 8, y: 82, width: 1224, height: 802), screen: screen) == nil)
+    #expect(peekFrame(above: CGRect(x: 8, y: 82, width: 1224, height: 802), screen: screen).midY == screen.midY)
 }
 
 @Test func aHiddenDockIsNotSlidInYet() {

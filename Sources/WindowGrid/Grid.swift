@@ -529,6 +529,25 @@ struct GridView: View {
     }
 }
 
+@MainActor private var tints: [pid_t: Color] = [:]
+
+/// The average colour of an app's icon, to tint a card that has no picture yet.
+@MainActor private func appTint(_ app: NSRunningApplication) -> Color {
+    if let known = tints[app.processIdentifier] { return known }
+    var pixel = [UInt8](repeating: 0, count: 4)
+    var tint = Color(white: 0.3)
+    if let image = app.icon?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+       let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let alpha = max(1, Double(pixel[3]))
+        tint = Color(red: Double(pixel[0]) / alpha, green: Double(pixel[1]) / alpha, blue: Double(pixel[2]) / alpha)
+    }
+    tints[app.processIdentifier] = tint
+    return tint
+}
+
 struct AppImage: View {
     let app: NSRunningApplication
     let size: CGFloat
@@ -555,30 +574,36 @@ private struct SeatView: View {
                 .compactMap { $0 }.joined(separator: ", ")
             // the pointer area stays put while the card lifts, so a card cannot slide out from under the pointer
             Button { model.pick(window, of: entry.app) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let preview = model.previews[window.id] {
-                        // the picture takes whatever room the title leaves
-                        Color.clear.overlay { Image(decorative: preview, scale: 1).resizable().scaledToFit() }
-                        Text(window.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(2)
-                    } else {
-                        AppImage(app: entry.app, size: 32)
-                        Text(window.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(4)
-                        Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    ZStack {
+                        if let preview = model.previews[window.id] {
+                            Color.black.opacity(0.3)
+                            Image(decorative: preview, scale: 1).resizable().scaledToFit().padding(5)
+                        } else {
+                            LinearGradient(colors: [appTint(entry.app).opacity(0.55), Color(white: 0.14)], startPoint: .top, endPoint: .bottom)
+                            AppImage(app: entry.app, size: 44)
+                        }
                     }
-                    if !state.isEmpty {
-                        Text(state).font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(window.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        if !state.isEmpty {
+                            Text(state).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        }
                     }
+                    .padding(.horizontal, 9).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(picked ? pickBlue : Color.black.opacity(0.45))
                 }
-                .padding(EdgeInsets(top: 22, leading: 7, bottom: 7, trailing: 7))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(picked ? pickBlue : Color(white: 0.19), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(picked ? 0.8 : 0.3)))
+                .background(Color(white: 0.19))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(picked ? Color.white.opacity(0.85) : .white.opacity(0.22), lineWidth: picked ? 1.5 : 1))
                 .overlay(alignment: .topLeading) {
                     Text("\(index + 1)").font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundStyle(.black).frame(minWidth: 26, minHeight: 26)
                         .background(.white, in: RoundedRectangle(cornerRadius: 7)).offset(x: -6, y: -8)
                 }
-                .shadow(color: .black.opacity(0.5), radius: 10, y: 6)
+                .shadow(color: picked ? pickBlue.opacity(0.8) : .black.opacity(0.5), radius: picked ? 16 : 10, y: picked ? 2 : 6)
                 .rotationEffect(.degrees(picked && lifts ? 0 : tilt))
                 .scaleEffect(picked ? (lifts ? 1.07 : 1.03) : 1)
                 .offset(y: picked && lifts ? -12 : 0)
@@ -688,14 +713,20 @@ private struct WallView: View {
         let top = max(12, screen.height / 2 - 300)
         let height = min(CGFloat(rows) * 182 + 68, screen.height - top - 48)  // room for the hint line below
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(entry.name)  ·  \(counted(entry.windows.count, "window"))")
-                .font(.system(size: 16, weight: .semibold)).padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
+            HStack(spacing: 8) {
+                AppImage(app: entry.app, size: 24)
+                Text("\(entry.name)  ·  \(counted(entry.windows.count, "window"))").font(.system(size: 16, weight: .semibold))
+            }
+            .padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
             ScrollViewReader { scroll in
                 // shortcut: past 3 rows on a small screen the grid scrolls; add paging or filtering if that is common
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(200), spacing: 14), count: columns), spacing: 16) {
                         ForEach(entry.seats.indices, id: \.self) { i in
                             SeatView(model: model, entry: entry, index: i).frame(height: 166).id(i)
+                                // each card settles in just after the one before
+                                .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 14)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.3).delay(min(Double(i) * 0.025, 0.35)), value: shown)
                         }
                     }
                     .padding(EdgeInsets(top: 12, leading: 18, bottom: 18, trailing: 18))
@@ -706,8 +737,12 @@ private struct WallView: View {
             }
         }
         .frame(width: width, height: height)
-        .background(Color(white: 0.11).opacity(0.96), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.35)))
+        .background {
+            RoundedRectangle(cornerRadius: 22).fill(.ultraThinMaterial)
+            RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.08).opacity(0.78))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
+        .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
         .contentShape(Rectangle())
         .onTapGesture {}
         .onHover { inside in if inside { model.stay() } }
