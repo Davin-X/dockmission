@@ -266,6 +266,18 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         }
     }
 
+    /// The next app and its windows, the first one chosen. Unlike `choose`, never brings an app up by itself.
+    private func tab(back: Bool) {
+        cancelTyped()
+        let filled = apps.indices.filter { apps[$0] != nil }
+        let from = open ?? appCursor
+        let next = back ? filled.last { $0 < from ?? .max } ?? filled.last : filled.first { $0 > from ?? -1 } ?? filled.first
+        guard let next, let entry = apps[next] else { return }
+        appCursor = next
+        show(entry.seats.isEmpty ? nil : next, because: "tab", pin: true)
+        cardCursor = openApp?.seats.firstIndex { $0 != nil }
+    }
+
     func move(_ arrow: Arrow) {
         if let entry = openApp {
             stay()
@@ -289,6 +301,8 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         switch code {
         case 36, 76:
             if !searching { confirm() } else if !query.isEmpty { openHit() }
+        // taken even while searching, or SwiftUI would use it to move its own focus; Shift-Tab types a back tab
+        case 48: if !searching { tab(back: text == "\u{19}") }
         case 123: if !searching { move(.left) }
         case 124: if !searching { move(.right) }
         case 125: if searching { nextHit(1) } else { move(.down) }
@@ -447,9 +461,9 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
             return "\(entry.name): \(typed)… type the next digit\(exact)."
         }
         if let entry = openApp, pinned {
-            return "\(entry.name): press a window number, hold Space for a large preview, or Esc to go back."
+            return "\(entry.name): press a window number, Tab for the next app, hold Space for a large preview, or Esc to go back."
         }
-        return "Letters pick an app in grid order (A is the first). / searches, Space previews a card, arrows and Return work, Esc closes."
+        return "Letters pick an app in grid order (A is the first). Tab steps through apps, / searches, Space previews a card, arrows and Return work, Esc closes."
     }
 
     /// True for a card that a search or half-typed number has ruled out.

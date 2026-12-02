@@ -50,7 +50,7 @@ Mission Control reshuffles your windows every time you open it. Dockmission does
 | **Window cards** | Hover or click an app to fan out its windows, up to 7 in a row. Past 14, a "more" card shows the rest. Cards show pictures of each window. |
 | **Dock cards** | Point at an app in the Dock to see its windows above or beside the icon. Rest on a card for a medium, then a large preview. Red and yellow buttons close or minimise. |
 | **Fast switching** | An app with one window switches straight to it on click. Resting on another Dock icon swaps the open cards, or closes them if it has no windows. Switching apps closes them too. |
-| **Keyboard first** | Letters pick an app, numbers pick a window, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
+| **Keyboard first** | Letters pick an app, numbers pick a window, `Tab` steps through apps, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
 | **Stable seats** | A window you close in its app leaves its seat empty, and the app's next window takes the first empty seat. The grid's own red button moves later windows up instead. |
 
 ## Quick start
@@ -116,6 +116,7 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 | Letter, then number | Pick an app in grid order (`A` is the first place), then a window |
 | `/` | Search app names and window titles. Non-matches dim and never move |
 | Hold `Space` | See the pointed-at window large |
+| `Tab`, `Shift`+`Tab` | Show the next or previous app's windows, the first one chosen |
 | Arrows, `Return`, `Esc` | Move, open, go back or close |
 
 Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, Dock cards, what resting on a card does, both permissions, opening at login, and the update check.
