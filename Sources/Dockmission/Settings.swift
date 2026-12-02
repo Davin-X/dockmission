@@ -7,6 +7,13 @@ enum Prefs {
     static let swipeKey = "swipe", dockCardsKey = "dockCards"
     static var swipe: Bool { isOn(swipeKey) }
     static var dockCards: Bool { isOn(dockCardsKey) }
+    static let swipeFingersKey = "swipeFingers"
+    /// Read on every touch frame, so macOS's own settings are looked at only once.
+    private static let suggested = suggestedFingers(taken: swipesTakenByMacOS())
+    static var swipeFingers: Int {
+        let saved = UserDefaults.standard.integer(forKey: swipeFingersKey)
+        return saved == 3 || saved == 4 ? saved : suggested
+    }
     /// Both are on until switched off.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
 }
@@ -20,6 +27,7 @@ enum Prefs {
     let swipeAvailable: Bool
     private(set) var accessibility = false
     private(set) var screenRecording = false
+    private(set) var swipesTaken: Set<Int> = []
     private(set) var loginStatus = SMAppService.Status.notRegistered
     private(set) var loginNote: String?
     @ObservationIgnored private let register: (Shortcut) -> Bool
@@ -44,6 +52,7 @@ enum Prefs {
     func refresh() {
         accessibility = AXIsProcessTrusted()
         screenRecording = CGPreflightScreenCaptureAccess()
+        swipesTaken = swipesTakenByMacOS()
         loginStatus = SMAppService.mainApp.status
     }
 
@@ -114,9 +123,16 @@ func openPrivacySettings(_ pane: String) {
     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")!)
 }
 
+enum Background: String, CaseIterable {
+    case wallpaper, blur, solid
+    static let key = "background"
+}
+
 struct SettingsView: View {
     let model: SettingsModel
     @AppStorage(Prefs.swipeKey) private var swipe = true
+    @AppStorage(Prefs.swipeFingersKey) private var swipeFingers = Prefs.swipeFingers
+    @AppStorage(Background.key) private var background = Background.wallpaper
     @AppStorage(Prefs.dockCardsKey) private var dockCards = true
     @AppStorage(CardRest.key) private var cardRest = CardRest.steps.rawValue
 
@@ -134,10 +150,26 @@ struct SettingsView: View {
                 if !model.shortcutWorks && !model.recording {
                     caption("\(model.shortcut.title) is not working, as it is taken. Choose another.")
                 }
-                Toggle("Three-finger swipe up", isOn: $swipe).disabled(!model.swipeAvailable)
-                caption(model.swipeAvailable
-                    ? "In Trackpad settings, three-finger swipe up must not already do something."
-                    : "No trackpad was found when Dockmission started.")
+                Toggle("Trackpad swipe up", isOn: $swipe).disabled(!model.swipeAvailable)
+                Picker("Fingers", selection: $swipeFingers) {
+                    ForEach([3, 4], id: \.self) { Text(model.swipesTaken.contains($0) ? "\($0), used by macOS" : "\($0), free").tag($0) }
+                }
+                .disabled(!swipe || !model.swipeAvailable)
+                if !model.swipeAvailable {
+                    caption("No trackpad was found when Dockmission started.")
+                } else if model.swipesTaken.contains(swipeFingers) {
+                    caption("macOS already uses this swipe. Pick a free one, or change it in Trackpad settings.")
+                    Button("Open Trackpad Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension")!)
+                    }
+                }
+            }
+            Section("Grid") {
+                Picker("Background", selection: $background) {
+                    ForEach(Background.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                caption("Open the grid again to see the change.")
             }
             Section("Dock") {
                 Toggle("Show window cards over Dock icons", isOn: $dockCards)
@@ -176,7 +208,8 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 700)
+        // no taller than the room between the menu bar and the Dock, less our title bar; the form scrolls
+        .frame(width: 480, height: min(830, (NSScreen.main?.visibleFrame.height ?? 862) - 32))
     }
 
     private func caption(_ text: String) -> some View {

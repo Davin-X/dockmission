@@ -1,21 +1,43 @@
 import CoreGraphics
 import Foundation
 
-/// Recognises three fingers moving up. Fed every touch frame of one trackpad.
+/// Which finger counts macOS already uses for an upward swipe. `read` looks up one trackpad setting.
+/// The vertical setting covers up and down; `missionControl` false means up is off and only App Exposé (down) is on.
+func swipesTaken(missionControl: Bool = true, _ read: (String) -> [Int]) -> Set<Int> {
+    func up(_ key: String) -> Bool { missionControl && read(key).contains { $0 != 0 } }
+    var taken: Set<Int> = []
+    // three-finger drag takes any three-finger movement, whatever the Dock says
+    if up("TrackpadThreeFingerVertSwipeGesture") || read("TrackpadThreeFingerDrag").contains(where: { $0 != 0 }) { taken.insert(3) }
+    if up("TrackpadFourFingerVertSwipeGesture") { taken.insert(4) }
+    return taken
+}
+
+/// The built-in and the Bluetooth trackpad keep their settings apart.
+func swipesTakenByMacOS() -> Set<Int> {
+    let trackpads = ["com.apple.AppleMultitouchTrackpad", "com.apple.driver.AppleBluetoothMultitouch.trackpad"]
+        .compactMap { UserDefaults(suiteName: $0) }
+    let missionControl = UserDefaults(suiteName: "com.apple.dock")?.object(forKey: "showMissionControlGestureEnabled") as? Bool ?? true
+    return swipesTaken(missionControl: missionControl) { key in trackpads.compactMap { $0.object(forKey: key) as? Int } }
+}
+
+/// Three unless macOS has it and four is free.
+func suggestedFingers(taken: Set<Int>) -> Int { taken.contains(3) && !taken.contains(4) ? 4 : 3 }
+
+/// Recognises the chosen number of fingers moving up. Fed every touch frame of one trackpad.
 struct SwipeUp {
     private var start: (at: CGPoint, time: Double)?
-    /// Set once fired, or once a fourth finger lands (that is a macOS gesture), until every finger lifts.
+    /// Set once fired, or once one finger too many lands (that is a macOS gesture), until every finger lifts.
     private var done = false
 
     /// `fingers` are positions from 0 to 1 across the trackpad, y growing upward.
-    mutating func feed(_ fingers: [CGPoint], time: Double) -> Bool {
+    mutating func feed(_ fingers: [CGPoint], time: Double, count: Int = 3) -> Bool {
         if fingers.isEmpty { done = false }
-        if fingers.count > 3 { done = true }
-        guard fingers.count == 3, !done else {
+        if fingers.count > count { done = true }
+        guard fingers.count == count, !done else {
             start = nil
             return false
         }
-        let middle = CGPoint(x: fingers.map(\.x).reduce(0, +) / 3, y: fingers.map(\.y).reduce(0, +) / 3)
+        let middle = CGPoint(x: fingers.map(\.x).reduce(0, +) / CGFloat(count), y: fingers.map(\.y).reduce(0, +) / CGFloat(count))
         // resting fingers start over, so only a quick movement counts
         guard let from = start, time - from.time < 0.8 else {
             start = (middle, time)
@@ -75,8 +97,9 @@ private let frameArrived: FrameCallback = { device, touches, count, time, _ in
         noteOnce("touch data not understood, ignoring")
         return 0
     }
-    if fingers.count == 3 { noteOnce("three fingers seen") }
-    if recognisers[device, default: SwipeUp()].feed(fingers, time: time), let onSwipe {
+    let wanted = Prefs.swipeFingers
+    if fingers.count == wanted { noteOnce("\(wanted) fingers seen") }
+    if recognisers[device, default: SwipeUp()].feed(fingers, time: time, count: wanted), let onSwipe {
         noteOnce("swipe up recognised")
         DispatchQueue.main.async(execute: onSwipe)
     }

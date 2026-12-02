@@ -50,7 +50,7 @@ func reseat<T>(_ old: [T?], _ current: [T], same: (T, T) -> Bool, missing: (T) -
     return seats
 }
 
-private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
 }

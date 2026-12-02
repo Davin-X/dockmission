@@ -7,19 +7,6 @@ private final class FirstClickView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-private func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-    var value: CFTypeRef?
-    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
-}
-
-private func frame(_ element: AXUIElement) -> CGRect? {
-    var origin = CGPoint.zero, size = CGSize.zero
-    guard let position = value(element, kAXPositionAttribute), let extent = value(element, kAXSizeAttribute),
-          AXValueGetValue(position as! AXValue, .cgPoint, &origin),
-          AXValueGetValue(extent as! AXValue, .cgSize, &size) else { return nil }
-    return CGRect(origin: origin, size: size)
-}
-
 /// A window that did not close is brought forward only if the user has not moved on to something else of ours.
 func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gridUp && (showing == nil || showing == app) }
 
@@ -73,8 +60,8 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
               dock.processIdentifier != dockID else { return }
         let element = AXUIElementCreateApplication(dock.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.3)
-        let children = value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
-        guard let list = children.first(where: { value($0, kAXRoleAttribute) as? String == kAXListRole }) else {
+        let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        guard let list = children.first(where: { attribute($0, kAXRoleAttribute) as? String == kAXListRole }) else {
             return log("dock: no icon list found")
         }
         AXUIElementSetMessagingTimeout(list, 0.3)
@@ -94,7 +81,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         observer = created
         self.list = list
         dockID = dock.processIdentifier
-        let items = value(list, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        let items = attribute(list, kAXChildrenAttribute) as? [AXUIElement] ?? []
         items.forEach(limitWait)
         let apps = items.filter(isApp)
         log("dock: watching, \(apps.count) app icons, \(apps.filter { running($0) != nil }.count) matched to running apps")
@@ -103,14 +90,14 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
     /// A timeout set on the Dock does not carry to its icons, and waiting on one would freeze us.
     private func limitWait(_ item: AXUIElement) { AXUIElementSetMessagingTimeout(item, 0.3) }
 
-    private func isApp(_ item: AXUIElement) -> Bool { value(item, kAXSubroleAttribute) as? String == "AXApplicationDockItem" }
+    private func isApp(_ item: AXUIElement) -> Bool { attribute(item, kAXSubroleAttribute) as? String == "AXApplicationDockItem" }
 
     private var selected: AXUIElement? {
-        list.flatMap { (value($0, kAXSelectedChildrenAttribute) as? [AXUIElement])?.first }
+        list.flatMap { (attribute($0, kAXSelectedChildrenAttribute) as? [AXUIElement])?.first }
     }
 
     private func running(_ item: AXUIElement) -> NSRunningApplication? {
-        guard let url = value(item, kAXURLAttribute) as? URL else { return nil }
+        guard let url = attribute(item, kAXURLAttribute) as? URL else { return nil }
         let path = url.resolvingSymlinksInPath().path
         return NSWorkspace.shared.runningApplications.first {
             $0.activationPolicy == .regular && $0.bundleURL?.resolvingSymlinksInPath().path == path
@@ -119,7 +106,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
 
     /// The screen the pointer is on is where the Dock is showing. `ax` is that screen as Accessibility gives it.
     private func dockSite() -> (screen: CGRect, ax: CGRect, edge: DockEdge)? {
-        guard let primary = NSScreen.screens.first, let list, let strip = frame(list) else { return nil }
+        guard let primary = NSScreen.screens.first, let list, let strip = frame(of: list) else { return nil }
         let screen = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? primary).frame
         let ax = CGRect(x: screen.minX, y: primary.frame.height - screen.maxY, width: screen.width, height: screen.height)
         return (screen, ax, dockEdge(strip: strip, screen: ax))
@@ -149,12 +136,12 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
     /// An icon with nothing to show leaves open cards alone: the pointer may only be passing it on the way to them.
     private func show(_ item: AXUIElement) async {
         // cards placed from a Dock that is still hidden would land on top of it
-        var spot = frame(item)
+        var spot = frame(of: item)
         for _ in 0..<12 {
             guard let at = spot, let site = dockSite(), !hasSlidIn(at, on: site.ax) else { break }
             try? await Task.sleep(for: .seconds(0.05))
             if Task.isCancelled { return }
-            spot = frame(item)
+            spot = frame(of: item)
         }
         guard !busy() else { return }
         guard let current = selected, CFEqual(current, item) else { return log("dock: pointer moved on") }
@@ -163,7 +150,8 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         guard let app = running(item) else { return log("dock: icon matches no running app") }
         guard app.processIdentifier != getpid(), let spot else { return log("dock: no icon position") }
         guard hasSlidIn(spot, on: site.ax) else { return log("dock: icon still off screen \(spot.integral)") }
-        guard let entry = listWindows(of: app), !entry.windows.isEmpty
+        // a frozen app must not freeze us; its remembered windows still show
+        guard let entry = listWindows(of: app, patient: false), !entry.windows.isEmpty
         else { return log("dock: no windows seen for \(app.localizedName ?? "?")") }
         hovered = item
         present(entry, icon: spot, keeping: nil)

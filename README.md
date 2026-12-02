@@ -6,7 +6,7 @@
 
 **Mission Control where every window keeps its seat.**
 
-Swipe up with three fingers (or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>) and see every app and window at once.
+Swipe up with three or four fingers (or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd>) and see every app and window at once.
 Point at an app in the Dock and its windows pop up above the icon.
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
@@ -29,7 +29,7 @@ Mission Control reshuffles your windows every time you open it. Dockmission does
 |---|---|
 | **Full grid** | Every running app, in alphabetical order, then it keeps its place. Quit apps leave a gap that a new app can take. |
 | **Window cards** | Hover or click an app to fan out its windows (up to 7), or a still grid from 8. Cards show live pictures of each window. |
-| **Dock cards** | Point at an app in the Dock to see its windows above the icon. Rest on a card for a medium, then a large preview. Red and yellow buttons close or minimise. |
+| **Dock cards** | Point at an app in the Dock to see its windows above or beside the icon. Rest on a card for a medium, then a large preview. Red and yellow buttons close or minimise. |
 | **Fast switching** | An app with one window switches straight to it on click. Resting on another app's icon swaps the open cards. |
 | **Keyboard first** | Letters pick an app, numbers pick a window, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
 | **Stable seats** | Closing a window leaves its seat empty. The app's next window takes the first empty seat. |
@@ -72,7 +72,7 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 
 | Key / gesture | Does |
 |---|---|
-| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd> or 3-finger swipe up | Open the grid (shortcut changeable in Settings) |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>G</kbd> or 3/4-finger swipe up | Open the grid (shortcut changeable in Settings) |
 | Hover or click an app | Show its windows |
 | Click a window | Bring it up |
 | Letter, then number | Pick an app in grid order (`A` is the first place), then a window |
@@ -80,18 +80,18 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 | Hold `Space` | See the pointed-at window large |
 | Arrows, `Return`, `Esc` | Move, open, go back or close |
 
-Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe, Dock cards, what resting on a card does, both permissions, and opening at login.
+Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, Dock cards, what resting on a card does, both permissions, and opening at login.
 
 ## Good to know
 
 - macOS only lists windows on the current desktop, so Dockmission remembers the ones it has seen. An app with no window seen yet says "not seen yet"; clicking it opens the app.
 - Seats are kept in memory only and start over when Dockmission restarts.
-- Dock cards work for a Dock at the bottom of the main screen, and only for apps with a window Dockmission has seen.
-- The background is a blur of what is behind the grid, which can include open windows.
+- Dock cards work for a Dock at the bottom or the side, on any screen, and only for apps with a window Dockmission has seen.
+- The background is your desktop picture, as in Mission Control. Without Screen Recording it is a blur of what is behind the grid, which can include open windows. Settings also offers Blur and Solid.
 
 ### Private APIs
 
-- The **swipe** uses Apple's private MultitouchSupport framework, so a macOS update can break it and the app cannot go in the Mac App Store. `⌃⌥G` does not depend on it. In Trackpad settings, three-finger swipe up must not already do something (move Mission Control to four fingers). A trackpad connected after launch needs a restart of Dockmission.
+- The **swipe** uses Apple's private MultitouchSupport framework, so a macOS update can break it and the app cannot go in the Mac App Store. `⌃⌥G` does not depend on it. Use 3 or 4 fingers, whichever macOS does not already use for Mission Control; Settings shows which is free. A trackpad connected after launch needs a restart of Dockmission.
 - **Window pictures** use `_AXUIElementGetWindow` to tell apart windows that share a title and place. If it disappears, matching falls back to place and title.
 
 ## Project layout
@@ -108,7 +108,7 @@ Sources/Dockmission/
   Layout.swift      card placement and arrow-key rules
   Settings.swift    the Settings window and saved choices
   HotKey.swift      the system-wide shortcut
-  Swipe.swift       three-finger swipe (private framework)
+  Swipe.swift       trackpad swipe up (private framework)
   Stall.swift       records what the app was doing when it stopped responding
 Tests/DockmissionTests/   unit tests
 scripts/                  dev.sh, build-app.sh, make-cert.sh, make-icon.swift

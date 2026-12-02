@@ -7,7 +7,7 @@ let pickBlue = Color(red: 0x3f / 255, green: 0x6f / 255, blue: 0xe8 / 255)
 
 func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 
-/// loaded on macOS 27 (the reported file does not exist); drawing it needs another way to get it.
+/// Blurs whatever is behind the grid, open windows included.
 private struct Backdrop: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -22,15 +22,30 @@ private struct Backdrop: NSViewRepresentable {
 
 struct GridView: View {
     let model: GridModel
-    let openSettings: () -> Void
+    var openSettings: () -> Void
+    var display = CGMainDisplayID()
+    @AppStorage(Background.key) private var background = Background.wallpaper
+    @State private var wallpaper: CGImage?
 
     var body: some View {
         GeometryReader { proxy in
             let screen = proxy.size
             let iconSize = max(48, min(max(66, (screen.height - 200) / 4 - 40), screen.width * 0.13, 128))
             ZStack {
-                Backdrop()
-                Color.black.opacity(0.35)
+                switch background {
+                case .wallpaper:
+                    // the blur stays underneath for when there is no picture, as without Screen Recording
+                    Backdrop()
+                    if let image = wallpaper ?? lastWallpapers[display] {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                            .frame(width: screen.width, height: screen.height).clipped()
+                    }
+                    Color.black.opacity(0.25)
+                case .blur:
+                    Backdrop()
+                    Color.black.opacity(0.35)
+                case .solid: Color(white: 0.1)
+                }
                 if model.trusted {
                     icons(screen: screen, iconSize: iconSize)
                         .opacity(model.open == nil ? 1 : 0.3)
@@ -45,7 +60,7 @@ struct GridView: View {
                         .font(.system(size: model.searching ? 16 : 12.5, weight: model.searching ? .semibold : .regular))
                         .lineLimit(1)
                         .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(.black.opacity(model.searching ? 0.8 : 0), in: Capsule())
+                        .background(.black.opacity(model.searching ? 0.8 : 0.65), in: Capsule())
                         .frame(maxWidth: screen.width - 40)
                         .position(x: screen.width / 2, y: screen.height - 24)
                         .allowsHitTesting(false)
@@ -68,6 +83,7 @@ struct GridView: View {
             .overlay(alignment: .bottomTrailing) { settingsButton.padding(16) }
         }
         .ignoresSafeArea()
+        .task { if background == .wallpaper { wallpaper = await captureWallpaper(of: display) } }
     }
 
     private var settingsButton: some View {
@@ -154,6 +170,8 @@ struct GridView: View {
                     }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("screen")) } action: { model.iconFrames[slot] = $0 }
                 Text(entry.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                    // the wallpaper may be white
+                    .shadow(color: .black.opacity(0.9), radius: 2, y: 1)
             }
             .padding(6)
             .background(model.appCursor == slot ? pickBlue.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 14))

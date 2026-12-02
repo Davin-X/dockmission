@@ -156,3 +156,9 @@ import Testing
     let side = lookFrame(avoiding: wall, screen: screen)
     #expect(!side.intersects(wall) && side.width <= 520)
 }
+
+@Test func theBlackOfAFullScreenAppIsNotTakenForTheWallpaper() {
+    #expect(showsWallpaper(["Display 1 Backstop", "Wallpaper"]))
+    #expect(!showsWallpaper(["Wallpaper", "Display 1 Backstop", "Fullscreen Backdrop"]))
+    #expect(!showsWallpaper([]))
+}

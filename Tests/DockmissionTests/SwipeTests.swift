@@ -26,6 +26,27 @@ private func fires(_ frames: [[CGPoint]], every seconds: Double = 0.02) -> Int {
     #expect(fires([fingers(3, y: 0.3), fingers(4, y: 0.3), fingers(3, y: 0.3), fingers(3, y: 0.7)]) == 0)
 }
 
+@Test func fourFingersCanBeChosenInstead() {
+    func fired(_ n: Int) -> Bool {
+        var swipe = SwipeUp()
+        _ = swipe.feed(fingers(n, y: 0.3), time: 0, count: 4)
+        return swipe.feed(fingers(n, y: 0.6), time: 0.1, count: 4)
+    }
+    let results = [fired(3), fired(4), fired(5)]
+    #expect(results == [false, true, false])
+}
+
+@Test func theSwipeMacOSLeavesFreeIsSuggested() {
+    let mine = ["TrackpadThreeFingerVertSwipeGesture": [0, 0], "TrackpadFourFingerVertSwipeGesture": [2, 2]]
+    #expect(swipesTaken { mine[$0] ?? [] } == [4])
+    #expect(swipesTaken { $0 == "TrackpadThreeFingerDrag" ? [1] : [] } == [3])
+    // Mission Control off with App Exposé on: the setting stays non-zero, but up is free
+    #expect(swipesTaken(missionControl: false) { mine[$0] ?? [] } == [])
+    #expect(swipesTaken(missionControl: false) { $0 == "TrackpadThreeFingerDrag" ? [1] : [] } == [3])
+    #expect(suggestedFingers(taken: [4]) == 3 && suggestedFingers(taken: [3]) == 4)
+    #expect(suggestedFingers(taken: []) == 3 && suggestedFingers(taken: [3, 4]) == 3)
+}
+
 @Test func unfamiliarTouchDataIsRejected() {
     func read(state: Int32, x: Float, y: Float) -> [CGPoint]? {
         var bytes = [UInt8](repeating: 0, count: 96)

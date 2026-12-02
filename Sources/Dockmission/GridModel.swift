@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 /// Pictures from earlier showings, so cards are not blank while new ones are taken and minimised windows keep theirs.
@@ -13,8 +14,8 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
 /// `apps` must be every app's list, or pictures of the others are dropped.
 @MainActor func forgetPreviews(allBut apps: [AppWindows?]) { lastPreviews = stillListed(lastPreviews, in: apps) }
 
-@MainActor func rememberPreviews(of entry: AppWindows, then show: @escaping @MainActor (Int, CGImage) -> Void = { _, _ in }) async {
-    await capturePreviews(of: entry.windows, app: entry.id) { id, image in
+@MainActor func rememberPreviews(of entry: AppWindows, from listed: SCShareableContent? = nil, then show: @escaping @MainActor (Int, CGImage) -> Void = { _, _ in }) async {
+    await capturePreviews(of: entry.windows, app: entry.id, from: listed) { id, image in
         lastPreviews[id] = image
         show(id, image)
     }
@@ -79,10 +80,11 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         // only here: the grid lists every app, so anything else belongs to a window that is gone
         forgetPreviews(allBut: apps)
         Task { [weak self] in
+            let listed = await windowsToCapture()
             for entry in self?.apps.compactMap({ $0 }) ?? [] {
                 // stop once this showing of the grid is gone
                 guard self != nil else { return }
-                await rememberPreviews(of: entry) { self?.previews[$0] = $1 }
+                await rememberPreviews(of: entry, from: listed) { self?.previews[$0] = $1 }
             }
         }
     }
@@ -196,8 +198,9 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
             let entry = app.isTerminated ? nil : listWindows(of: app, compact: closing)
             apps[slot] = entry
             guard let entry else { return show(nil, because: "no windows left") }
-            // still there: most likely the app is asking about unsaved work, so bring that question into view
-            if closing, let still = entry.windows.first(where: { $0.id == window.id && $0.here }) { pick(still, of: app) }
+            // still there: most likely the app is asking about unsaved work, so bring that question into view,
+            // but never once the user has left the grid
+            if closing, NSApp.keyWindow is GridPanel, let still = entry.windows.first(where: { $0.id == window.id && $0.here }) { pick(still, of: app) }
         }
     }
 

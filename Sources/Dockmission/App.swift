@@ -243,11 +243,12 @@ final class GridPanel: NSPanel {
             return model.key(event.keyCode, text: event.characters ?? "", isRepeat: event.isARepeat)
         }
         current = model
-        panel.contentView = NSHostingView(rootView: GridView(model: model) { [weak self] in self?.showSettings() })
         let mouse = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
-            panel.setFrame(screen.frame, display: true)
-        }
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+        let display = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        panel.contentView = NSHostingView(rootView: GridView(model: model, openSettings: { [weak self] in self?.showSettings() },
+                                                            display: display ?? CGMainDisplayID()))
+        if let screen { panel.setFrame(screen.frame, display: true) }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         model.loadAllPreviews()
