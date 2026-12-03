@@ -9,7 +9,7 @@ rm -rf Dockmission.app
 mkdir -p Dockmission.app/Contents/MacOS Dockmission.app/Contents/Resources
 cp "$bin" Dockmission.app/Contents/MacOS/Dockmission
 cp assets/AppIcon.icns Dockmission.app/Contents/Resources/
-version=0.1.1
+version=0.1.2
 # counts up with every commit, so a newer build can be told from an older one
 number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > Dockmission.app/Contents/Info.plist <<PLIST
