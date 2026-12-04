@@ -130,8 +130,19 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         // the first wait lets a hidden Dock finish sliding in; the shorter one only stops icons passed over
         let wait = shown == nil ? 0.25 : 0.12
         pending = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
-            if !Task.isCancelled { await self?.show(item) }
+            var from = NSEvent.mouseLocation
+            while true {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self else { return }
+                guard shown != nil else { break }
+                let at = NSEvent.mouseLocation, labelled = standing != nil
+                // arrived on the cards, though the Dock may still name the icon crossed last
+                if isOverCards(at, panel: panel.frame, labelled: labelled) { return }
+                // on the way there the icons crossed do not take over; resting or turning away lets them
+                if !isNearingCards(from: from, to: at, panel: panel.frame, labelled: labelled) { break }
+                from = at
+            }
+            await self?.show(item)
         }
     }
 

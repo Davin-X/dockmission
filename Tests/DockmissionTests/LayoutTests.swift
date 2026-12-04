@@ -172,4 +172,9 @@ import Testing
     #expect(place.panel.contains(nextTop))
     #expect(!isOverCards(nextTop, panel: place.panel, labelled: true))
     #expect(isOverCards(CGPoint(x: 970, y: place.panel.minY + 100), panel: place.panel, labelled: true))
+    // slanting up across the neighbour is on the way to the cards; sliding along the Dock under them, or resting, is not
+    let icon = CGPoint(x: 1025, y: 40)
+    #expect(isNearingCards(from: icon, to: nextTop, panel: place.panel, labelled: true))
+    #expect(!isNearingCards(from: icon, to: CGPoint(x: 950, y: 40), panel: place.panel, labelled: true))
+    #expect(!isNearingCards(from: nextTop, to: nextTop, panel: place.panel, labelled: true))
 }
