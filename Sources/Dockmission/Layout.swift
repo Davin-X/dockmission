@@ -29,6 +29,15 @@ func isOverCards(_ point: CGPoint, panel: CGRect, labelled: Bool) -> Bool {
     panel.contains(point) && (!labelled || point.y >= panel.minY + dockLabelRoom)
 }
 
+/// Whether the pointer has come nearer the cards, as on a slanting way to one across the neighbouring icons.
+func isNearingCards(from: CGPoint, to: CGPoint, panel: CGRect, labelled: Bool) -> Bool {
+    let strip = labelled ? dockLabelRoom : 0
+    func away(_ p: CGPoint) -> CGFloat {
+        hypot(max(panel.minX - p.x, 0, p.x - panel.maxX), max(panel.minY + strip - p.y, 0, p.y - panel.maxY))
+    }
+    return away(from) - away(to) > 3
+}
+
 /// Dock cards fanned like the grid's hand, in rows of seven at most: the panel's size, and each card's centre and tilt
 /// within it (y down). Windows are numbered 0... in the order shown.
 func dockHand(count: Int, screenWidth: CGFloat) -> (size: CGSize, spots: [(center: CGPoint, tilt: Double)]) {
