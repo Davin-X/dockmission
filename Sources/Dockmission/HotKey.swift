@@ -9,8 +9,8 @@ struct Shortcut: Equatable {
     /// The key's name as typed when it was recorded, as codes do not name keys on every layout.
     let key: String
 
-    // The strip's switcher: fixed, and not ones to record, so `isSafe` does not apply. The first is taken while
-    // the strip is on, ⌥` also while a group is on stage, the rest only while the switcher's ⌥ is held.
+    // The strip's switcher: fixed, and not ones to record, so `isSafe` does not apply. ⌥Tab and ⌥` are
+    // taken while the strip is on, the rest only while the switcher's ⌥ is held.
     static let switchApps = option(kVK_Tab, "⇥"), switchBack = option(kVK_Tab, "⇥", shiftKey),
                switchWindows = option(kVK_ANSI_Grave, "`"), switchGroup = option(kVK_Space, "Space"),
                switchCancel = option(kVK_Escape, "⎋")

@@ -30,6 +30,10 @@ final class GridPanel: NSPanel {
         guard let self, !gridUp else { return }
         strip.switchApps(by: 1)
     }
+    private lazy var windowKey = HotKey(id: 4) { [weak self] in
+        guard let self, !gridUp else { return }
+        strip.switchWindows()
+    }
     private var stageItem: NSMenuItem!
     private var keptItem: NSMenuItem!
     private lazy var settings = SettingsWindow(model: settingsModel)
@@ -105,7 +109,6 @@ final class GridPanel: NSPanel {
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         center.addObserver(self, selector: #selector(appQuit), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
-        strip.mayCycle = { [weak self] in self?.gridUp == false }
         strip.activated(NSWorkspace.shared.frontmostApplication)
         takeSwitchKey()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -163,10 +166,13 @@ final class GridPanel: NSPanel {
         takeSwitchKey()
     }
 
-    /// Held only while the strip is on, so other apps keep ⌥Tab otherwise.
+    /// Held only while the strip is on, so other apps keep ⌥Tab and ⌥` otherwise.
     private func takeSwitchKey() {
-        guard Prefs.stage else { return switchKey.unregister() }
-        log("switcher key: registered \(switchKey.register(.switchApps))")
+        guard Prefs.stage else {
+            switchKey.unregister()
+            return windowKey.unregister()
+        }
+        log("switcher key: registered \(switchKey.register(.switchApps)), window key \(windowKey.register(.switchWindows))")
     }
 
     @objc private func toggleKept() {

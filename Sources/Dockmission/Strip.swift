@@ -50,7 +50,8 @@ func stripOrder(_ used: [pid_t], listed: [pid_t], stage: Set<pid_t>) -> [pid_t] 
 }
 
 /// Pushing anywhere against the screen's left side brings the strip out; it stays while the pointer is on or just past it.
-func stripShows(_ showing: Bool, pointer: CGPoint, screen: CGRect, strip: CGRect) -> Bool {
+func stripShows(_ showing: Bool, pointer: CGPoint, screen: CGRect, strip: CGRect, previews: CGRect? = nil) -> Bool {
+    if showing, previews?.contains(pointer) == true { return true }
     guard pointer.x >= screen.minX, pointer.y >= screen.minY, pointer.y <= screen.maxY else { return false }
     // at the edge it stays at any height, or it would blink above and below the strip
     if pointer.x < screen.minX + 2 { return true }
@@ -82,6 +83,32 @@ func stripSpan(_ tiles: Int, above: Int, tile: CGFloat, area: CGRect) -> (y: CGF
     let below = min(CGFloat(tiles - above) * tile, area.height)
     let top = min(area.midY + below / 2 + CGFloat(above) * tile, area.maxY)
     return (max(top - height, area.minY), height)
+}
+
+let previewCard = CGSize(width: 240, height: 180)
+
+/// ⌥`'s window previews: up to four across, as many rows as fit the area, the rest scrolled to.
+func previewLayout(_ count: Int, area: CGSize) -> (columns: Int, size: CGSize) {
+    let step = CGSize(width: previewCard.width + 12, height: previewCard.height + 12)
+    let columns = max(1, min(count, 4, Int((area.width - 12) / step.width)))
+    let rows = (count + columns - 1) / columns
+    return (columns, CGSize(width: CGFloat(columns) * step.width + 12, height: min(CGFloat(rows) * step.height + 12, area.height)))
+}
+
+/// The room right of the strip, where its previews go.
+func besideStrip(_ strip: CGRect, area: CGRect) -> CGRect {
+    CGRect(x: strip.maxX + 8, y: area.minY, width: area.maxX - strip.maxX - 8, height: area.height)
+}
+
+/// The height of the middle of the strip's tile at `row`.
+// shortcut: takes the strip as unscrolled, so a tile scrolled to counts as the bottom one; read the offset if long strips matter.
+func tileMiddle(_ row: Int, strip: CGRect, tile: CGFloat) -> CGFloat {
+    max(strip.maxY - (CGFloat(row) + 0.5) * tile, strip.minY + tile / 2)
+}
+
+/// Previews level with `middle`, kept within the room.
+func previewFrame(_ size: CGSize, middle: CGFloat, room: CGRect) -> CGRect {
+    return fit(CGRect(x: room.minX, y: middle - size.height / 2, width: size.width, height: size.height), into: room)
 }
 
 /// Moves and shrinks a frame into the area.
@@ -125,6 +152,8 @@ private struct StripView: View {
     let chosen: Chosen?
     /// An app, which of its windows, and whether to add it to the stage.
     let pick: (pid_t, Int, Bool) -> Void
+    /// The pointer coming onto a tile, or leaving it.
+    let hover: ([pid_t], Bool) -> Void
     /// A card being dragged: its app and window, and true when it is let go.
     let carry: (pid_t, Int, Bool) -> Void
     /// Called as the handle is dragged, and with true when it is let go.
@@ -176,6 +205,7 @@ private struct StripView: View {
         }
         .padding(8)
         .frame(width: width - handleWidth, height: tileHeight(width))
+        .onHover { hover(tile.id, $0) }
         .overlay {
             if chosen?.tile == tile.id {
                 RoundedRectangle(cornerRadius: 13).strokeBorder(Color.accentColor, lineWidth: 3).padding(3)
@@ -229,6 +259,66 @@ private struct StripView: View {
     }
 }
 
+private struct PreviewCard: Identifiable {
+    let id: Int
+    let title: String
+    let app: NSRunningApplication
+    let picture: CGImage?
+}
+
+private struct PreviewsView: View {
+    let cards: [PreviewCard]
+    /// The switcher's highlight; none when the pointer asked for them.
+    let chosen: Int?
+    let columns: Int
+    /// An app, which of its windows, and whether to add it to the stage.
+    let pick: (pid_t, Int, Bool) -> Void
+    let hover: (Bool) -> Void
+
+    var body: some View {
+        ScrollViewReader { scroller in
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(previewCard.width), spacing: 12), count: columns), spacing: 12) {
+                    ForEach(cards) { shown in
+                        Button { pick(shown.app.processIdentifier, shown.id, NSEvent.modifierFlags.contains(.shift)) } label: { card(shown) }
+                            .buttonStyle(.plain)
+                            .help("Click to switch, ⇧-click to add")
+                            .accessibilityLabel(shown.title)
+                            .accessibilityAddTraits(shown.id == chosen ? .isSelected : [])
+                    }
+                }
+                .padding(12)
+            }
+            .onAppear { if let chosen { scroller.scrollTo(chosen) } }
+            .onChange(of: chosen) { _, chosen in if let chosen { scroller.scrollTo(chosen) } }
+        }
+        .background(Color(white: 0.11).opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.3)).allowsHitTesting(false))
+        .onHover(perform: hover)
+    }
+
+    private func card(_ card: PreviewCard) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                AppImage(app: card.app, size: 18)
+                Text(card.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.overlay {
+                if let picture = card.picture {
+                    Image(decorative: picture, scale: 1).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 6))
+                } else {
+                    AppImage(app: card.app, size: 56)
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: previewCard.width, height: previewCard.height)
+        .background(card.id == chosen ? pickBlue : Color(white: 0.2), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+    }
+}
+
 /// A tile the switcher can land on.
 private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
 
@@ -238,11 +328,11 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     /// Apps that come to the stage together. Kept only while running: pids do not outlive it.
     // shortcut: no way to take one app out; ⇧-clicking it onto another stage moves it, and switching the strip off clears all.
     private var groups: [Set<pid_t>] = []
-    /// False while something else has the screen.
-    var mayCycle: () -> Bool = { true }
     private var used: [pid_t] = []
     /// The app picked in the strip, which counts even if it is the Finder.
     private var picked: pid_t?
+    /// Apps found hidden have still to be shown once, to be pictured.
+    private var unseen = true
     /// Each app's window that was last in front, which leads its stack.
     private var lead: [pid_t: Int] = [:]
     private var working: Task<Void, Never>?
@@ -255,8 +345,16 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         (HotKey(id: 5) { [weak self] in self?.endSwitch(add: true) }, .switchGroup),
         (HotKey(id: 6) { [weak self] in self?.cancelSwitch() }, .switchCancel),
     ]
-    /// ⌥`, taken while a group is on stage as well as while switching.
-    private lazy var windowKey = HotKey(id: 4) { [weak self] in self?.switchWindows() }
+    /// Waiting to show the previews, then fetching their pictures; nil while there are none.
+    private var previewing: Task<Void, Never>?
+    private lazy var previews = DockPreviews.floating("Dockmission Stage window previews")
+    private var previewHost: FirstClickView?
+    /// The tile the pointer asked to see, and the pointer's height when it did.
+    private var hovered: (apps: [pid_t], y: CGFloat)?
+    /// The tile the pointer is on.
+    private var pointed: [pid_t]?
+    /// Waiting to change to the tile under the pointer, or to close what it showed.
+    private var hovering: Task<Void, Never>?
     /// Brought out by a swipe: the pointer is elsewhere, so it stays until the pointer reaches it or time is up.
     private var held: Task<Void, Never>?
     /// There is something for the panel to show.
@@ -279,7 +377,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         working?.cancel()
         stage = []
         groups = []
-        takeWindowKey()
+        unseen = true
         if let pointer { NSEvent.removeMonitor(pointer) }
         pointer = nil
         filled = false
@@ -302,14 +400,17 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
 
     private func pointerMoved() {
         guard switching == nil, !Prefs.stripKept, filled, let screen = NSScreen.screens.first else { return }
-        let show = stripShows(panel.isVisible, pointer: NSEvent.mouseLocation, screen: screen.frame, strip: panel.frame)
+        let show = stripShows(panel.isVisible, pointer: NSEvent.mouseLocation, screen: screen.frame, strip: panel.frame,
+                              previews: previews.isVisible ? previews.frame : nil)
         if let held {
             if !show { return }
             held.cancel()
             self.held = nil
         }
         if show == panel.isVisible { return }
-        if show { appear() } else { panel.orderOut(nil) }
+        if show { return appear() }
+        stopHovering()
+        panel.orderOut(nil)
     }
 
     func reveal() {
@@ -333,6 +434,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     }
 
     private func hide() {
+        stopHovering()
         held?.cancel()
         held = nil
         panel.orderOut(nil)
@@ -359,13 +461,27 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             // before anything is waited for: a switch that cuts this short would leave them hidden for good
             if stage != before { bringBack(apps, front: pid) }
             used = [pid] + used.filter { $0 != pid }
+            func unpictured(_ entry: AppWindows) -> Bool {
+                entry.windows.contains { $0.here && !$0.minimized && lastPreview(of: $0.id) == nil }
+            }
+            // once, as the strip starts: an app already hidden cannot be pictured, so it is shown for a moment and
+            // leaves with the others below
+            if unseen && CGPreflightScreenCaptureAccess() {
+                let found = apps.filter { !stage.contains($0.id) && $0.app.isHidden && showing($0) && unpictured($0) }
+                if !found.isEmpty {
+                    found.forEach { $0.app.unhide() }
+                    // time to draw their windows
+                    try? await Task.sleep(for: .milliseconds(600))
+                    // a switch during the wait leaves them to the next arrangement, which does this over
+                    if Task.isCancelled { return }
+                    log("stage: showed \(found.count) hidden apps to picture them")
+                }
+                unseen = false
+            }
             let leaving = apps.filter { !stage.contains($0.id) && !$0.app.isHidden && showing($0) }
             // a hidden app's windows cannot be captured, so those leaving the stage, or never pictured, are taken
             // now; waiting for new pictures of the others would only slow the switch
-            let blank = leaving.filter { entry in
-                before.contains(entry.id)
-                    || entry.windows.contains { $0.here && !$0.minimized && lastPreview(of: $0.id) == nil }
-            }
+            let blank = leaving.filter { before.contains($0.id) || unpictured($0) }
             if !blank.isEmpty, let listed = await windowsToCapture() {
                 for entry in blank { await rememberPreviews(of: entry, from: listed) }
             }
@@ -377,7 +493,6 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             log("stage: hid \(leaving.count) apps in \(Int(Date().timeIntervalSince(began) * 1000)) ms, \(blank.count) pictured first")
         }
         present(apps)
-        takeWindowKey()
         if Prefs.stripKept { makeRoom() }
     }
 
@@ -435,6 +550,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         }
         let view = AnyView(StripView(tiles: tiles, width: width, chosen: chosen,
                                      pick: { [weak self] pid, window, add in self?.pick(pid, window: window, add: add) },
+                                     hover: { [weak self] apps, inside in self?.hover(apps, inside) },
                                      carry: { [weak self] pid, window, done in self?.carried(pid, window: window, done: done) },
                                      resize: { [weak self] done in self?.dragged(done: done) },
                                      widen: { [weak self] by in
@@ -455,7 +571,10 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         if Prefs.stripKept { appear() }
     }
 
-    private func dragged(done: Bool) { resize(to: NSEvent.mouseLocation.x - panel.frame.minX + 6, done: done) }
+    private func dragged(done: Bool) {
+        stopHovering()
+        resize(to: NSEvent.mouseLocation.x - panel.frame.minX + 6, done: done)
+    }
 
     private func resize(to asked: CGFloat, done: Bool) {
         width = clampedStripWidth(asked)
@@ -496,25 +615,32 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             now.tile = wrapped(now.tile, by: by, count: now.choices.count)
             now.window = 0
             switching = now
-            return render()
+            // the wait starts over on the new tile
+            stopPreviews()
+            render()
+            appear()
+            return showPreviews()
         }
         // an empty strip still switches, within a group
         guard Prefs.stage else { return }
-        startSwitch(show: true) { choices, onStage in tabTarget(count: choices.count, onStage: onStage).map { ($0, 0) } }
+        startSwitch(windows: false) { choices, onStage in tabTarget(count: choices.count, onStage: onStage).map { ($0, 0) } }
     }
 
-    /// ⌥` was pressed: the highlighted tile's next window, or else the next in the group on stage.
-    private func switchWindows() {
+    /// ⌥` was pressed: the highlighted tile's next window, or else the next of those on stage, shown as previews.
+    func switchWindows() {
         if var now = switching {
             now.window = wrapped(now.window, by: 1, count: now.choices[now.tile].windows.count)
             switching = now
-            render()
-            // ⌥ held for a second tap: now there is something to look at
-            return appear()
+            // the strip shows them too, once it is out
+            if previews.isVisible { render() }
+            return showPreviews()
         }
-        guard Prefs.stage, mayCycle() else { return }
-        // like ⌘`, a quick tap shows nothing and passes over minimized windows
-        startSwitch(show: false) { choices, onStage in
+        guard Prefs.stage else { return }
+        // asked again: a window opened since the last switch of app must be among them
+        // shortcut: asked on the main thread, 0.3 s at most for an app that hangs
+        listed = listed.map { stage.contains($0.id) ? listWindows(of: $0.app, patient: false) ?? $0 : $0 }
+        // like ⌘`, it passes over minimized windows
+        startSwitch(windows: true) { choices, onStage in
             guard onStage else { return nil }
             let open = Set(listed.flatMap(\.windows).filter { !$0.minimized }.map(\.id))
             choices[0].windows = choices[0].windows.filter { open.contains($0.id) }.sorted { $0.id < $1.id }
@@ -523,25 +649,158 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         }
     }
 
+    /// The tile to preview: the switcher's highlight, or else the one under the pointer.
+    private func previewed() -> (choice: Choice, chosen: Int?, middle: CGFloat)? {
+        if let now = switching {
+            let choice = now.choices[now.tile]
+            return (choice, choice.windows[now.window].id, tileMiddle(now.tile, strip: panel.frame, tile: tileHeight(width)))
+        }
+        return hovered.map { ((apps: $0.apps, windows: windowsOf($0.apps)), nil, $0.y) }
+    }
+
+    /// Shown once the highlight, or the pointer, has stayed on a tile a moment. One window needs none: its card shows it.
+    private func showPreviews() {
+        if previewing != nil { return drawPreviews() }
+        guard let choice = previewed()?.choice, choice.windows.count > 1 else { return }
+        // longer for the pointer, which passes over cards on its way elsewhere
+        let wait = switching == nil ? 300 : 150
+        previewing = Task {
+            // a quick tap, or a highlight on its way past, is gone before this
+            try? await Task.sleep(for: .milliseconds(wait))
+            guard !Task.isCancelled else { return }
+            // brings the strip out after ⌥`, for the previews to sit beside the highlighted card
+            if switching != nil {
+                render()
+                appear()
+            }
+            drawPreviews()
+            previews.orderFrontRegardless()
+            guard let content = await windowsToCapture() else { return }
+            for entry in listed where choice.apps.contains(entry.id) && !Task.isCancelled {
+                await rememberPreviews(of: entry, from: content) { [weak self] _, _ in self?.drawPreviews() }
+            }
+        }
+    }
+
+    private func drawPreviews() {
+        guard previewing != nil, let shown = previewed(), let area = NSScreen.screens.first?.visibleFrame else { return }
+        let cards = shown.choice.windows.compactMap { place -> PreviewCard? in
+            guard let entry = listed.first(where: { $0.id == place.pid }),
+                  let window = entry.windows.first(where: { $0.id == place.id }) else { return nil }
+            return PreviewCard(id: window.id, title: window.title, app: entry.app, picture: lastPreview(of: window.id))
+        }
+        let room = besideStrip(panel.frame, area: area)
+        let layout = previewLayout(cards.count, area: room.size)
+        let view = AnyView(PreviewsView(cards: cards, chosen: shown.chosen, columns: layout.columns,
+                                        pick: { [weak self] pid, window, add in self?.pickPreview(pid, window: window, add: add) },
+                                        hover: { [weak self] inside in self?.stayOnPreviews(inside) }))
+        // the same view is kept, or a picture arriving mid-click would lose the click
+        if let previewHost {
+            previewHost.rootView = view
+        } else {
+            let host = FirstClickView(rootView: view)
+            // or the cards' own size would resize the panel
+            host.sizingOptions = []
+            previewHost = host
+            previews.contentView = host
+        }
+        previews.setFrame(previewFrame(layout.size, middle: shown.middle, room: room), display: true)
+    }
+
+    private func stopPreviews() {
+        guard let task = previewing else { return }
+        task.cancel()
+        previewing = nil
+        previews.orderOut(nil)
+        previews.contentView = nil
+        previewHost = nil
+    }
+
+    /// The pointer came onto a strip tile or left it. The switcher's keys decide while it is up.
+    private func hover(_ apps: [pid_t], _ inside: Bool) {
+        guard switching == nil else { return }
+        if !inside {
+            // the next tile may have reported the pointer before this one reported it gone
+            guard pointed == apps else { return }
+            pointed = nil
+            // nothing up yet: a pointer that has left is not to be shown anything
+            return previews.isVisible ? closeHoverSoon() : stopHovering()
+        }
+        pointed = apps
+        hovering?.cancel()
+        hovering = nil
+        // back on the same tile, its previews stay as they are
+        if hovered?.apps == apps, previewing != nil { return }
+        let y = NSEvent.mouseLocation.y
+        let show = { [weak self] in
+            guard let self else { return }
+            stopPreviews()
+            hovered = (apps, y)
+            showPreviews()
+        }
+        if !previews.isVisible { return show() }
+        // others are up: they stay while the pointer may only be crossing this tile on its way to them
+        hovering = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { show() }
+        }
+    }
+
+    private func stayOnPreviews(_ inside: Bool) {
+        guard switching == nil else { return }
+        if !inside { return closeHoverSoon() }
+        hovering?.cancel()
+        hovering = nil
+    }
+
+    /// Not at once: there is a gap to cross between the strip and its previews.
+    private func closeHoverSoon() {
+        hovering?.cancel()
+        hovering = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            stopHovering()
+            pointerMoved()
+        }
+    }
+
+    private func stopHovering() {
+        hovering?.cancel()
+        hovering = nil
+        guard hovered != nil else { return }
+        hovered = nil
+        stopPreviews()
+    }
+
+    private func pickPreview(_ pid: pid_t, window: Int, add: Bool) {
+        // after the click is done: stopping the previews frees the view that took it
+        DispatchQueue.main.async { [weak self] in
+            self?.cancelSwitch()
+            self?.pick(pid, window: window, add: add)
+        }
+    }
+
     /// `start` picks the first highlight, told whether the first tile is the one in front.
-    private func startSwitch(show: Bool, _ start: (inout [Choice], Bool) -> (Int, Int)?) {
+    private func startSwitch(windows: Bool, _ start: (inout [Choice], Bool) -> (Int, Int)?) {
         // grouped apps stay on screen, so their front window has not been noted on leaving
         listed.filter { stage.contains($0.id) }.forEach(noteLead)
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         var choices: [Choice] = stripUnits(recentFirst(used, listed: listed.map(\.id)), groups: groups)
             .map { (apps: $0, windows: windowsOf($0)) }.filter { !$0.windows.isEmpty }
         guard let first = choices.first, let (tile, window) = start(&choices, front.map(first.apps.contains) ?? false) else { return }
+        // the pointer's previews make way for the switcher's
+        stopHovering()
         switching = (choices, tile, window)
         held?.cancel()
         held = nil
-        // not even drawn otherwise: a strip that stays would flicker
-        if show {
+        // ⌥` brings the strip out only with its previews, so a quick tap shows nothing; ⌥Tab shows it at once
+        if !windows {
             render()
             appear()
         }
+        showPreviews()
         // taken only now, so other apps keep these keys the rest of the time
         for (key, shortcut) in switchKeys where !key.register(shortcut) { log("switcher: \(shortcut.title) refused") }
-        takeWindowKey()
         let released: (NSEvent) -> Void = { [weak self] event in
             if !event.modifierFlags.contains(.option) { MainActor.assumeIsolated { self?.endSwitch(add: false) } }
         }
@@ -549,11 +808,6 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
                     NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { released($0); return $0 }].compactMap { $0 }
         // a quick tap may have let ⌥ go before anything watched for it
         if !NSEvent.modifierFlags.contains(.option) { endSwitch(add: false) }
-    }
-
-    private func takeWindowKey() {
-        guard switching != nil || (Prefs.stage && stage.count > 1) else { return windowKey.unregister() }
-        if !windowKey.register(.switchWindows) { log("switcher: \(Shortcut.switchWindows.title) refused") }
     }
 
     /// ⌥ let go switches to the highlight; ⌥Space adds it to the stage instead.
@@ -566,12 +820,14 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     }
 
     func cancelSwitch() {
+        // the grid opening must not be left under previews the pointer asked for
+        stopHovering()
         guard switching != nil else { return }
         switching = nil
         for (key, _) in switchKeys { key.unregister() }
         releases.forEach(NSEvent.removeMonitor)
         releases = []
-        takeWindowKey()
+        stopPreviews()
         render()
         if !Prefs.stripKept { hide() }
     }
@@ -589,6 +845,8 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         // or a strip brought out by a swipe would go away mid-drag
         held?.cancel()
         held = nil
+        // nor may previews cover where the card is to be dropped
+        stopHovering()
         let point = NSEvent.mouseLocation
         if !done {
             if !ghost.isVisible, let icon = listed.first(where: { $0.id == pid })?.app.icon {
@@ -607,6 +865,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         guard let entry = listed.first(where: { $0.id == pid }),
               let window = entry.windows.first(where: { $0.id == id && $0.here }) else { return }
         lead[pid] = id
+        stopHovering()
         if add {
             stage.insert(pid)
             // saved here: another switch can cut `arrange` short before it gets to it

@@ -87,3 +87,32 @@ import Testing
     // with no room above, it stays on screen
     #expect(stripSpan(7, above: 1, tile: 100, area: area) == (0, 600))
 }
+
+@Test func theWindowPreviewsFitTheScreen() {
+    let area = CGSize(width: 1440, height: 800)
+    #expect(previewLayout(2, area: area).columns == 2)
+    #expect(previewLayout(9, area: area).columns == 4)
+    // three rows fit; more are scrolled to
+    #expect(previewLayout(9, area: area).size.height == 588)
+    #expect(previewLayout(40, area: area).size.height == 800)
+    #expect(previewLayout(3, area: CGSize(width: 200, height: 800)).columns == 1)
+}
+
+@Test func thePreviewsSitBesideTheirCard() {
+    let area = CGRect(x: 0, y: 0, width: 1440, height: 800), strip = CGRect(x: 0, y: 100, width: 150, height: 600)
+    let room = besideStrip(strip, area: area), size = CGSize(width: 300, height: 200)
+    func at(_ row: Int) -> CGRect { previewFrame(size, middle: tileMiddle(row, strip: strip, tile: 100), room: room) }
+    #expect(at(2) == CGRect(x: 158, y: 350, width: 300, height: 200))
+    // kept on screen at the top
+    #expect(previewFrame(CGSize(width: 300, height: 400), middle: 650, room: room).maxY == 800)
+    // a card below what fits counts as the strip's last
+    #expect(at(20) == at(5))
+}
+
+@Test func theStripStaysOutUnderItsPreviews() {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900), strip = CGRect(x: 0, y: 100, width: 150, height: 600)
+    let previews = CGRect(x: 158, y: 300, width: 500, height: 200), over = CGPoint(x: 500, y: 400)
+    #expect(stripShows(true, pointer: over, screen: screen, strip: strip, previews: previews))
+    #expect(!stripShows(true, pointer: over, screen: screen, strip: strip))
+    #expect(!stripShows(false, pointer: over, screen: screen, strip: strip, previews: previews))
+}
