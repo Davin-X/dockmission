@@ -160,6 +160,12 @@ final class GridPanel: NSPanel {
         settings.show()
     }
 
+    // shortcut: a normal quit only; after a crash, force quit or kill, apps stay hidden until the strip runs again.
+    func applicationWillTerminate(_ notification: Notification) {
+        // with the strip off, hidden apps are the user's own doing
+        if Prefs.stage { strip.switchedOff() }
+    }
+
     @objc private func toggleStrip() {
         UserDefaults.standard.set(!Prefs.stage, forKey: Prefs.stageKey)
         if Prefs.stage { strip.activated(NSWorkspace.shared.frontmostApplication) } else { strip.switchedOff() }

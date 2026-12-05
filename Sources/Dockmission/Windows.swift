@@ -157,15 +157,24 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 /// thread, all apps in parallel, with no second try for a slow one: what is remembered of it shows instead.
 @MainActor func listWindowsInBackground() async -> [AppWindows?] {
     let (apps, records) = runningApps()
+    return combine(await readInBackground(apps, records: records))
+}
+
+/// These apps' windows, read the same way without waiting for any other app. One with nothing to show is left out.
+@MainActor func listInBackground(_ pids: Set<pid_t>) async -> [AppWindows] {
+    let (apps, records) = runningApps()
+    return await readInBackground(apps.filter { pids.contains($0.processIdentifier) }, records: records).compactMap { merge($0) }
+}
+
+@MainActor private func readInBackground(_ apps: [NSRunningApplication], records: [pid_t: Int]) async -> [Reading] {
     let known = Dictionary(uniqueKeysWithValues: apps.map { ($0.processIdentifier, remembered($0)) })
-    let readings = await withTaskGroup(of: Reading.self) { group in
+    return await withTaskGroup(of: Reading.self) { group in
         for app in apps {
             let seen = known[app.processIdentifier] ?? []
             group.addTask { readWindows(of: app, records: records[app.processIdentifier] ?? 0, patient: false, remembered: seen) }
         }
         return await group.reduce(into: []) { $0.append($1) }
     }
-    return combine(readings)
 }
 
 @MainActor private func runningApps() -> ([NSRunningApplication], [pid_t: Int]) {
@@ -214,14 +223,6 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
         let listed = (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []).contains { CFEqual($0, window.element) }
         log("check \(name) window \(window.id): was remembered \(!window.here), app in front \(front), chosen window focused \(focused), listed on this desktop \(listed)")
     }
-}
-
-/// Nil when the app does not say.
-func windowFrame(_ window: Window) -> CGRect? {
-    var origin = CGPoint.zero, size = CGSize.zero
-    guard let p = attribute(window.element, kAXPositionAttribute), let s = attribute(window.element, kAXSizeAttribute),
-          AXValueGetValue(p as! AXValue, .cgPoint, &origin), AXValueGetValue(s as! AXValue, .cgSize, &size) else { return nil }
-    return CGRect(origin: origin, size: size)
 }
 
 func setFrame(_ frame: CGRect, of window: Window) -> AXError {

@@ -11,6 +11,7 @@ struct Shortcut: Equatable {
 
     // The strip's switcher: fixed, and not ones to record, so `isSafe` does not apply. ⌥Tab and ⌥` are
     // taken while the strip is on, the rest only while the switcher's ⌥ is held.
+    // shortcut: ⌥` cannot type accents such as à while the strip is on; make the keys recordable if people need them.
     static let switchApps = option(kVK_Tab, "⇥"), switchBack = option(kVK_Tab, "⇥", shiftKey),
                switchWindows = option(kVK_ANSI_Grave, "`"), switchGroup = option(kVK_Space, "Space"),
                switchCancel = option(kVK_Escape, "⎋")

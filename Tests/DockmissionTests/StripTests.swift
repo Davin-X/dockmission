@@ -7,8 +7,8 @@ import Testing
     #expect(nextStage([1, 2], front: 3) == [3])
 }
 
-@Test func theStripShowsTheLastUsedFirstAndNeverTheStage() {
-    #expect(stripOrder([3, 1, 9], listed: [1, 2, 3, 4], stage: [3]) == [1, 2, 4])
+@Test func theStripShowsTheLastUsedFirst() {
+    #expect(recentFirst([3, 1, 9], listed: [1, 2, 3, 4]) == [3, 1, 2, 4])
     // an app's windows: the one last in front leads its stack, unless it has gone
     #expect(recentFirst([7], listed: [5, 6, 7]) == [7, 5, 6])
     #expect(recentFirst([9], listed: [5, 6]) == [5, 6])
@@ -60,9 +60,27 @@ import Testing
     #expect(nextStage([3], front: 2, groups: groups) == [1, 2])
     // an app moved into another group leaves its old one, which with one app is no group
     #expect(regrouped(groups, stage: [2, 3]) == [[2, 3]])
+    // a card dropped onto a group in the strip joins it
+    #expect(regrouped(groups, stage: [1, 2, 3]) == [[1, 2, 3]])
     #expect(stripUnits([3, 2, 4, 1], groups: groups) == [[3], [2, 1], [4]])
     // each app's leading window comes first, so one step goes to the other app
     #expect(stacked([[10, 11], [20]]) == [10, 20, 11])
+}
+
+@Test func aDroppedCardGroupsJoinsTheStageOrDoesNothing() {
+    #expect(cardDrop(1, onto: [2], stage: [3]) == .group)
+    #expect(cardDrop(1, onto: [3, 4], stage: [3]) == .beside)
+    // onto itself or its own group, and the stage's card dragged
+    #expect(cardDrop(1, onto: [1, 2], stage: [3]) == .nothing)
+    #expect(cardDrop(3, onto: [2], stage: [3]) == .nothing)
+}
+
+@Test func appsReadAgainReplaceTheirOldEntries() {
+    struct Entry: Identifiable, Equatable { let id: Int, windows: Int }
+    let old = [Entry(id: 1, windows: 1), Entry(id: 2, windows: 1), Entry(id: 3, windows: 1)]
+    // 2 has a new window, 3 was read and has none left, 4 is new, 1 was not read
+    let now = updated(old, with: [Entry(id: 4, windows: 1), Entry(id: 2, windows: 2)], read: [2, 3, 4])
+    #expect(now == [Entry(id: 1, windows: 1), Entry(id: 2, windows: 2), Entry(id: 4, windows: 1)])
 }
 
 @Test func aQuickTapLandsOnTheNextTileOrWindow() {
@@ -78,14 +96,10 @@ import Testing
     #expect(windowAfter(4, in: [4]) == nil)
 }
 
-@Test func theSwitchersOwnTileGoesOnTopAndMovesNoOther() {
+@Test func theStripIsCentredAndStaysOnScreen() {
     let area = CGRect(x: 0, y: 0, width: 800, height: 600)
-    let strip = stripSpan(2, above: 0, tile: 100, area: area)
-    let switching = stripSpan(3, above: 1, tile: 100, area: area)
-    #expect(strip == (200, 200))
-    #expect(switching == (200, 300))
-    // with no room above, it stays on screen
-    #expect(stripSpan(7, above: 1, tile: 100, area: area) == (0, 600))
+    #expect(stripSpan(2, tile: 100, area: area) == (200, 200))
+    #expect(stripSpan(7, tile: 100, area: area) == (0, 600))
 }
 
 @Test func theWindowPreviewsFitTheScreen() {

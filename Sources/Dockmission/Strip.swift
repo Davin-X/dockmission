@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The app in front is the stage; the others are hidden and wait in a strip on the left, which comes out for the
-/// pointer at the edge or a two-finger swipe, or stays visible if chosen. ⇧-click makes a group, which stays together.
+/// pointer at the edge or a two-finger swipe, or stays visible if chosen. ⇧-click, or a card dropped onto another,
+/// makes a group, which stays together.
 func clampedStripWidth(_ asked: CGFloat) -> CGFloat { min(max(asked, 110), 300) }
 private func tileHeight(_ width: CGFloat) -> CGFloat { (width * 0.72).rounded() }
 /// The resize handle's own column, right of the cards.
@@ -20,6 +21,21 @@ func nextStage(_ stage: Set<pid_t>, front: pid_t, groups: [Set<pid_t>] = []) -> 
 /// The groups once `stage` is what is on screen: an app is in one at most, and one app is no group.
 func regrouped(_ groups: [Set<pid_t>], stage: Set<pid_t>) -> [Set<pid_t>] {
     (groups.map { $0.subtracting(stage) } + [stage]).filter { $0.count > 1 }
+}
+
+enum CardDrop { case nothing, beside, group }
+
+/// What a card dropped onto another does. The stage's own card stays put: a strip group made with it would be undone
+/// at once. Onto the stage's card, the app joins what is on screen.
+func cardDrop(_ pid: pid_t, onto: [pid_t], stage: Set<pid_t>) -> CardDrop {
+    if onto.contains(pid) || stage.contains(pid) { return .nothing }
+    return onto.contains(where: stage.contains) ? .beside : .group
+}
+
+/// `old` with the apps read again put in their places, new ones last; one read again but not found is dropped.
+func updated<Entry: Identifiable>(_ old: [Entry], with fresh: [Entry], read: Set<Entry.ID>) -> [Entry] {
+    old.compactMap { entry in read.contains(entry.id) ? fresh.first { $0.id == entry.id } : entry }
+        + fresh.filter { entry in !old.contains { $0.id == entry.id } }
 }
 
 /// Apps in the order given, a group's together at the place of its first.
@@ -42,11 +58,6 @@ func stacked<T>(_ apps: [[T]]) -> [T] {
 /// Those used, the latest first, then the rest as listed.
 func recentFirst<T: Equatable>(_ used: [T], listed: [T]) -> [T] {
     used.filter(listed.contains) + listed.filter { !used.contains($0) }
-}
-
-/// The apps for the strip: never one on the stage.
-func stripOrder(_ used: [pid_t], listed: [pid_t], stage: Set<pid_t>) -> [pid_t] {
-    recentFirst(used, listed: listed).filter { !stage.contains($0) }
 }
 
 /// Pushing anywhere against the screen's left side brings the strip out; it stays while the pointer is on or just past it.
@@ -88,12 +99,10 @@ func windowAfter(_ current: Int?, in ids: [Int]) -> Int? {
     ids.count > 1 ? wrapped(current.flatMap(ids.firstIndex) ?? -1, by: 1, count: ids.count) : nil
 }
 
-/// The strip's bottom and height: centred, but `above` tiles added on top leave those under them where they were.
-func stripSpan(_ tiles: Int, above: Int, tile: CGFloat, area: CGRect) -> (y: CGFloat, height: CGFloat) {
+/// The strip's bottom and height, centred.
+func stripSpan(_ tiles: Int, tile: CGFloat, area: CGRect) -> (y: CGFloat, height: CGFloat) {
     let height = min(CGFloat(tiles) * tile, area.height)
-    let below = min(CGFloat(tiles - above) * tile, area.height)
-    let top = min(area.midY + below / 2 + CGFloat(above) * tile, area.maxY)
-    return (max(top - height, area.minY), height)
+    return (area.midY - height / 2, height)
 }
 
 let previewCard = CGSize(width: 240, height: 180)
@@ -130,6 +139,19 @@ func fit(_ frame: CGRect, into area: CGRect) -> CGRect {
                   width: size.width, height: size.height)
 }
 
+private func showing(_ entry: AppWindows) -> Bool { entry.windows.contains { $0.here && !$0.minimized } }
+
+@MainActor private func unpictured(_ entry: AppWindows) -> Bool {
+    entry.windows.contains { $0.here && !$0.minimized && lastPreview(of: $0.id) == nil }
+}
+
+/// Every app's list, which also lets closed windows' pictures go, for those who stay on one desktop and never open the grid.
+@MainActor private func listEverything() async -> [AppWindows] {
+    let all = await listWindowsInBackground()
+    forgetPreviews(allBut: all)
+    return all.compactMap { $0 }
+}
+
 @MainActor private func showAllApps() {
     for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && app.isHidden { app.unhide() }
 }
@@ -159,18 +181,22 @@ private struct Chosen {
 
 private struct StripView: View {
     let tiles: [StripTile]
+    /// The apps on the stage, whose tile is outlined.
+    let stage: Set<pid_t>
     let width: CGFloat
     let chosen: Chosen?
     /// An app, which of its windows, and whether to add it to the stage.
     let pick: (pid_t, Int, Bool) -> Void
     /// The pointer coming onto a tile, or leaving it.
     let hover: ([pid_t], Bool) -> Void
-    /// A card being dragged: its app and window, and true when it is let go.
-    let carry: (pid_t, Int, Bool) -> Void
+    /// A card being dragged: its app and window, true when it is let go, and the tile it is over then.
+    let carry: (pid_t, Int, Bool, [pid_t]?) -> Void
     /// Called as the handle is dragged, and with true when it is let go.
     let resize: (Bool) -> Void
     /// The handle moved by VoiceOver, by this much.
     let widen: (CGFloat) -> Void
+    /// Where each tile is, scrolled or not, to tell which one a card is dropped on.
+    @State private var frames: [[pid_t]: CGRect] = [:]
 
     var body: some View {
         // cards that do not all fit are scrolled to, so a wider strip loses none
@@ -208,15 +234,26 @@ private struct StripView: View {
                 .buttonStyle(.plain)
                 // beside the button's own, which must keep working; a drag let go off the card is no click
                 .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                    .onChanged { _ in carry(window.app, window.id, false) }.onEnded { _ in carry(window.app, window.id, true) })
-                .help(depth == 0 ? "\(window.name): click to switch, drag out or ⇧-click to add" : "\(window.name): bring this window forward")
+                    .onChanged { _ in carry(window.app, window.id, false, nil) }
+                    .onEnded { drag in
+                        carry(window.app, window.id, true, tiles.first { frames[$0.id]?.contains(drag.location) == true }?.id)
+                    })
+                .help(depth == 0 ? "\(window.name): click to switch, drag out or ⇧-click to add\(tile.id.contains(where: stage.contains) ? "" : ", drag onto a card to group")" : "\(window.name): bring this window forward")
                 .accessibilityLabel(depth > 0 ? "Switch to \(window.name), window \(depth + 1) in the stack"
-                                    : "Switch to \(window.name)\(tile.id.count > 1 ? ", in a group of \(tile.id.count)" : ""), windows: \(tile.windows.count)")
+                                    : "Switch to \(window.name)\(tile.id.contains(where: stage.contains) ? ", on screen" : "")\(tile.id.count > 1 ? ", in a group of \(tile.id.count)" : ""), windows: \(tile.windows.count)")
             }
         }
         .padding(8)
         .frame(width: width - handleWidth, height: tileHeight(width))
         .onHover { hover(tile.id, $0) }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[tile.id] = $0 }
+        .overlay {
+            // thinner than the switcher's highlight and another colour, so the two are not mistaken
+            if tile.id.contains(where: stage.contains) {
+                RoundedRectangle(cornerRadius: 13).strokeBorder(Color.green, lineWidth: 2).padding(3)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay {
             if chosen?.tile == tile.id {
                 RoundedRectangle(cornerRadius: 13).strokeBorder(Color.accentColor, lineWidth: 3).padding(3)
@@ -353,6 +390,15 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     private var strayed = false
     /// While ⌥ is held after ⌥Tab or ⌥`: the tiles and their windows as they were, and the highlight among them.
     private var switching: (choices: [Choice], tile: Int, window: Int)?
+    private lazy var notice: NSPanel = {
+        let notice = DockPreviews.floating("Dockmission Stage notice")
+        notice.ignoresMouseEvents = true
+        notice.hasShadow = false
+        return notice
+    }()
+    private var noticing: Task<Void, Never>?
+    /// The switcher was started by ⌥`, which only moves windows: no cards come out for it unless ⌥Tab joins in.
+    private var quiet = false
     private var releases: [Any] = []
     private lazy var switchKeys: [(HotKey, Shortcut)] = [
         (HotKey(id: 3) { [weak self] in self?.switchApps(by: -1) }, .switchBack),
@@ -395,6 +441,8 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         if let pointer { NSEvent.removeMonitor(pointer) }
         pointer = nil
         filled = false
+        // switched on again, it must start from a full read
+        listed = []
         hide()
         showAllApps()
     }
@@ -468,28 +516,33 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
 
     private func arrange(_ front: NSRunningApplication) async {
         let began = Date()
-        let apps = await listWindowsInBackground().compactMap { $0 }
-        if Task.isCancelled { return }
         let pid = front.processIdentifier
+        // at first everything; after that the apps this switch is about, so a slow one elsewhere is not waited for
+        let first = listed.isEmpty
+        var apps: [AppWindows]
+        if first {
+            apps = await listEverything()
+        } else {
+            let about = stage.union(nextStage(stage, front: pid, groups: groups))
+            apps = updated(listed, with: await listInBackground(about), read: about).filter { !$0.app.isTerminated }
+        }
+        if Task.isCancelled { return }
         let asked = picked == pid
         picked = nil
-        func showing(_ entry: AppWindows) -> Bool { entry.windows.contains { $0.here && !$0.minimized } }
         let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
         stage.formIntersection(running)
         groups = groups.map { $0.intersection(running) }.filter { $0.count > 1 }
         // a click on the desktop brings the Finder forward, and clearing the stage for that would leave it empty
         let desktop = front.bundleIdentifier == "com.apple.finder" && !asked
         // nor is an app with no window a stage
-        if !desktop, apps.contains(where: { $0.id == pid && showing($0) }) {
+        let arranging = !desktop && apps.contains { $0.id == pid && showing($0) }
+        if arranging {
             let before = stage
             stage = nextStage(stage, front: pid, groups: groups)
             groups = regrouped(groups, stage: stage)
             // before anything is waited for: a switch that cuts this short would leave them hidden for good
             if stage != before { bringBack(apps, front: pid) }
             used = [pid] + used.filter { $0 != pid }
-            func unpictured(_ entry: AppWindows) -> Bool {
-                entry.windows.contains { $0.here && !$0.minimized && lastPreview(of: $0.id) == nil }
-            }
             // once, as the strip starts: an app already hidden cannot be pictured, so it is shown for a moment and
             // leaves with the others below
             if unseen && CGPreflightScreenCaptureAccess() {
@@ -504,22 +557,45 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
                 }
                 unseen = false
             }
-            let leaving = apps.filter { !stage.contains($0.id) && !$0.app.isHidden && showing($0) }
-            // a hidden app's windows cannot be captured, so those leaving the stage, or never pictured, are taken
-            // now; waiting for new pictures of the others would only slow the switch
-            let blank = leaving.filter { before.contains($0.id) || unpictured($0) }
-            if !blank.isEmpty, let listed = await windowsToCapture() {
-                for entry in blank { await rememberPreviews(of: entry, from: listed) }
-            }
+            await sendAway(apps, before: before, since: began)
             if Task.isCancelled { return }
-            for entry in leaving {
-                noteLead(entry)
-                entry.app.hide()
-            }
-            log("stage: hid \(leaving.count) apps in \(Int(Date().timeIntervalSince(began) * 1000)) ms, \(blank.count) pictured first")
         }
         present(apps)
         if Prefs.stripKept { makeRoom() }
+        // the stage has a card too; staying on screen, it can be pictured after the switch
+        let blank = apps.filter { stage.contains($0.id) && unpictured($0) }
+        if !blank.isEmpty, let content = await windowsToCapture() {
+            for entry in blank { await rememberPreviews(of: entry, from: content) }
+            if Task.isCancelled { return }
+            render()
+        }
+        if !first {
+            apps = await listEverything()
+            if Task.isCancelled { return }
+            // those the quick read knew nothing of, such as apps on a desktop just come to
+            if arranging { await sendAway(apps, before: [], since: began) }
+            if Task.isCancelled { return }
+            present(apps)
+            if Prefs.stripKept { makeRoom() }
+        }
+    }
+
+    /// Hides the apps off the stage; `before` is the stage they may be leaving.
+    private func sendAway(_ apps: [AppWindows], before: Set<pid_t>, since began: Date) async {
+        let leaving = apps.filter { !stage.contains($0.id) && !$0.app.isHidden && showing($0) }
+        if leaving.isEmpty { return }
+        // a hidden app's windows cannot be captured, so those leaving the stage, or never pictured, are taken
+        // now; waiting for new pictures of the others would only slow the switch
+        let blank = leaving.filter { before.contains($0.id) || unpictured($0) }
+        if !blank.isEmpty, let content = await windowsToCapture() {
+            for entry in blank { await rememberPreviews(of: entry, from: content) }
+        }
+        if Task.isCancelled { return }
+        for entry in leaving {
+            noteLead(entry)
+            entry.app.hide()
+        }
+        log("stage: hid \(leaving.count) apps in \(Int(Date().timeIntervalSince(began) * 1000)) ms, \(blank.count) pictured first")
     }
 
     /// Shows the rest of a group that has come to the stage, then puts the app asked for back on top.
@@ -550,10 +626,12 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
 
     private func render() {
         guard let area = NSScreen.screens.first?.visibleFrame else { return }
-        // while switching it shows what the switcher goes through, grouped apps included
-        let units = switching?.choices.map(\.apps)
-            ?? stripUnits(stripOrder(used, listed: listed.map(\.id), stage: stage), groups: groups)
-        let marked = switching.map { (unit: $0.choices[$0.tile], window: $0.window) }
+        // while switching it shows what the switcher goes through
+        let shown = quiet ? nil : switching
+        let units = shown?.choices.map(\.apps)
+            // what is on screen was used last, so it comes first, as in the switcher
+            ?? stripUnits(recentFirst(used, listed: listed.map(\.id)), groups: groups)
+        let marked = shown.map { (unit: $0.choices[$0.tile], window: $0.window) }
         let tiles = units.map { unit in
             var windows = windowsOf(unit)
             // the highlighted window is shown in front of its stack
@@ -574,10 +652,10 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             Chosen(tile: mark.unit.apps, window: mark.unit.windows[mark.window].id,
                    place: mark.unit.windows.count > 1 ? "\(mark.window + 1) of \(mark.unit.windows.count)" : nil)
         }
-        let view = AnyView(StripView(tiles: tiles, width: width, chosen: chosen,
+        let view = AnyView(StripView(tiles: tiles, stage: stage, width: width, chosen: chosen,
                                      pick: { [weak self] pid, window, add in self?.pick(pid, window: window, add: add) },
                                      hover: { [weak self] apps, inside in self?.hover(apps, inside) },
-                                     carry: { [weak self] pid, window, done in self?.carried(pid, window: window, done: done) },
+                                     carry: { [weak self] pid, window, done, onto in self?.carried(pid, window: window, done: done, onto: onto) },
                                      resize: { [weak self] done in self?.dragged(done: done) },
                                      widen: { [weak self] by in
                                          guard let self else { return }
@@ -590,9 +668,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             host = FirstClickView(rootView: view)
             panel.contentView = host
         }
-        // the switcher adds the stage's own tile on top
-        let above = switching == nil ? 0 : units.filter { $0.contains(where: stage.contains) }.count
-        let span = stripSpan(tiles.count, above: above, tile: tileHeight(width), area: area)
+        let span = stripSpan(tiles.count, tile: tileHeight(width), area: area)
         panel.setFrame(CGRect(x: area.minX, y: span.y, width: width, height: span.height), display: true)
         if Prefs.stripKept { appear() }
     }
@@ -621,7 +697,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         for entry in listed where stage.contains(entry.id) {
             for window in entry.windows where window.here && !window.minimized {
                 // only what is under the strip: a window on another monitor stays there
-                guard let place = windowFrame(window), place.intersects(column) else { continue }
+                guard let place = frame(of: window.element), place.intersects(column) else { continue }
                 let code = setFrame(fit(place, into: free), of: window)
                 if code != .success { log("stage: move \(entry.name): code \(code.rawValue)") }
             }
@@ -643,6 +719,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             now.tile = wrapped(now.tile, by: by, count: now.choices.count)
             now.window = 0
             switching = now
+            quiet = false
             // the wait starts over on the new tile
             stopPreviews()
             render()
@@ -654,11 +731,14 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         startSwitch(windows: false) { choices, onStage in tabTarget(count: choices.count, onStage: onStage).map { ($0, 0) } }
     }
 
-    /// ⌥` was pressed: the highlighted tile's next window, or else the next of those on stage, shown as previews.
+    /// ⌥` was pressed: the highlighted tile's next window, or else the next of those on stage, with no cards. With
+    /// no other window on stage it only says so: apps are ⌥Tab's.
     func switchWindows() {
         if var now = switching {
             now.window = wrapped(now.window, by: 1, count: now.choices[now.tile].windows.count)
             switching = now
+            raiseChosen()
+            if quiet { return }
             // the strip shows them too, once it is out
             if previews.isVisible { render() }
             return showPreviews()
@@ -666,12 +746,49 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         guard Prefs.stage else { return }
         // like ⌘`, it passes over minimized windows
         startSwitch(windows: true) { choices, onStage in
-            guard onStage else { return nil }
+            guard onStage else {
+                log("switcher: windows, the app in front is not on stage")
+                tell("No window to go round here · ⌥Tab switches apps")
+                return nil
+            }
             let open = Set(listed.flatMap(\.windows).filter { !$0.minimized }.map(\.id))
             choices[0].windows = choices[0].windows.filter { open.contains($0.id) }.sorted { $0.id < $1.id }
-            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            return windowAfter(front.flatMap { lead[$0] }, in: choices[0].windows.map(\.id)).map { (0, $0) }
+            let front = NSWorkspace.shared.frontmostApplication
+            log("switcher: windows, \(front?.localizedName ?? "?") in front, \(choices[0].windows.count) to go round")
+            let to = windowAfter(front.flatMap { lead[$0.processIdentifier] }, in: choices[0].windows.map(\.id))
+            if to == nil { tell("\(front?.localizedName ?? "This app") has no other window · ⌥Tab switches apps") }
+            return to.map { (0, $0) }
         }
+    }
+
+    /// A few words low on the main screen, gone by themselves, and spoken by VoiceOver.
+    private func tell(_ text: String) {
+        guard let area = NSScreen.screens.first?.visibleFrame else { return }
+        let view = NSHostingView(rootView: Text(text).font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+            .padding(.horizontal, 18).padding(.vertical, 11).background(Color(white: 0.11).opacity(0.96), in: Capsule())
+            .fixedSize())
+        let size = view.fittingSize
+        notice.contentView = view
+        notice.setFrame(CGRect(x: area.midX - size.width / 2, y: area.minY + 90, width: size.width, height: size.height), display: true)
+        notice.orderFrontRegardless()
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        noticing?.cancel()
+        noticing = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { notice.orderOut(nil) }
+        }
+    }
+
+    /// Brings the highlighted window forward while ⌥ is still held. Only on stage: another app would change the stage
+    /// under the switcher. Nor a minimized one, which passing over must not open.
+    private func raiseChosen() {
+        guard let now = switching else { return }
+        let chosen = now.choices[now.tile].windows[now.window]
+        guard stage.contains(chosen.pid), let entry = listed.first(where: { $0.id == chosen.pid }),
+              let window = entry.windows.first(where: { $0.id == chosen.id && $0.here && !$0.minimized }) else { return }
+        lead[chosen.pid] = chosen.id
+        switchTo(window, of: entry.app)
     }
 
     /// The tile to preview: the switcher's highlight, or else the one under the pointer.
@@ -821,12 +938,12 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         switching = (choices, tile, window)
         held?.cancel()
         held = nil
-        // ⌥` brings the strip out only with its previews, so a quick tap shows nothing; ⌥Tab shows it at once
-        if !windows {
+        quiet = windows
+        if !quiet {
             render()
             appear()
+            showPreviews()
         }
-        showPreviews()
         // taken only now, so other apps keep these keys the rest of the time
         for (key, shortcut) in switchKeys where !key.register(shortcut) { log("switcher: \(shortcut.title) refused") }
         let released: (NSEvent) -> Void = { [weak self] event in
@@ -834,6 +951,8 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         }
         releases = [NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: released),
                     NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { released($0); return $0 }].compactMap { $0 }
+        // ⌥` switches on the tap itself
+        if windows { raiseChosen() }
         // a quick tap may have let ⌥ go before anything watched for it
         if !NSEvent.modifierFlags.contains(.option) { endSwitch(add: false) }
     }
@@ -844,6 +963,8 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         cancelSwitch()
         let window = now.choices[now.tile].windows[now.window]
         log("switcher: \(add ? "group" : "switch")")
+        // ⌥` has switched already, and doing it again would undo a click made since
+        if quiet && !add { return }
         pick(window.pid, window: window.id, add: add)
     }
 
@@ -868,8 +989,9 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         return ghost
     }()
 
-    /// Letting go right of the strip, or on another monitor, puts the app beside the stage, its window where it was dropped.
-    private func carried(_ pid: pid_t, window id: Int, done: Bool) {
+    /// Letting go on another card groups the app with it. Right of the strip, or on another monitor, puts it beside the
+    /// stage, its window where it was dropped.
+    private func carried(_ pid: pid_t, window id: Int, done: Bool, onto: [pid_t]?) {
         // or a strip brought out by a swipe would go away mid-drag
         held?.cancel()
         held = nil
@@ -886,6 +1008,17 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             return
         }
         ghost.orderOut(nil)
+        // within the panel: a tile scrolled out of sight has its frame above or below it
+        if switching == nil, panel.frame.contains(point), let onto {
+            switch cardDrop(pid, onto: onto, stage: stage) {
+            case .nothing: return
+            case .beside: return pick(pid, window: id, add: true)
+            case .group: break
+            }
+            groups = regrouped(groups, stage: Set(onto).union([pid]))
+            log("stage: grouped \(onto.count + 1) in the strip")
+            return render()
+        }
         if point.x > panel.frame.maxX || NSScreen.screens.dropFirst().contains(where: { $0.frame.contains(point) }) {
             pick(pid, window: id, add: true, at: point)
         }
@@ -904,7 +1037,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         picked = pid
         if !Prefs.stripKept { hide() }
         switchTo(window, of: entry.app)
-        if let drop, let primary = NSScreen.screens.first, let place = windowFrame(window) {
+        if let drop, let primary = NSScreen.screens.first, let place = frame(of: window.element) {
             let screen = NSScreen.screens.first { $0.frame.contains(drop) } ?? primary
             let area = topLeft(screen.visibleFrame, primaryHeight: primary.frame.height)
             let at = CGPoint(x: drop.x, y: primary.frame.height - drop.y)
