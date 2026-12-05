@@ -29,3 +29,13 @@ import Testing
     #expect(matchWindow(frame: full, title: "Inbox - Work - Brave", visible: true, among: two) == 1)
     #expect(matchWindow(frame: full, title: "Inboxes - Brave", visible: true, among: two) == nil)
 }
+
+@Test func aWhollyClearPictureIsOneThatDrewNothing() throws {
+    let context = try #require(CGContext(data: nil, width: 400, height: 234, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    #expect(drewNothing(try #require(context.makeImage())))
+    // black but solid is a picture
+    context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 400, height: 234))
+    #expect(!drewNothing(try #require(context.makeImage())))
+}

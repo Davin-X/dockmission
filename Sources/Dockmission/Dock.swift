@@ -3,7 +3,7 @@ import ApplicationServices
 import SwiftUI
 
 /// A click works at once, although the panel never becomes the active window.
-private final class FirstClickView: NSHostingView<AnyView> {
+final class FirstClickView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -41,7 +41,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         return peek
     }()
 
-    private static func floating(_ title: String) -> NSPanel {
+    static func floating(_ title: String) -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = title
         panel.level = .statusBar

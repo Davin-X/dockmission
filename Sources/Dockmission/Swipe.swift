@@ -23,7 +23,35 @@ func swipesTakenByMacOS() -> Set<Int> {
 /// Three unless macOS has it and four is free.
 func suggestedFingers(taken: Set<Int>) -> Int { taken.contains(3) && !taken.contains(4) ? 4 : 3 }
 
-enum Swipe { case up, down }
+enum Swipe { case up, down, fromLeft }
+
+/// Recognises two fingers coming in from the left edge of the trackpad, which macOS leaves free.
+// shortcut: the app in front still sees this as a sideways scroll; swallowing it would need an event tap.
+struct EdgeRecogniser {
+    private var start: (at: CGPoint, time: Double)?
+    /// Set when two fingers began away from the edge, a third landed or it fired, until every finger lifts.
+    private var done = false
+
+    mutating func feed(_ fingers: [CGPoint], time: Double) -> Bool {
+        if fingers.isEmpty { done = false }
+        if fingers.count > 2 { done = true }
+        guard fingers.count == 2, !done else {
+            start = nil
+            return false
+        }
+        let middle = CGPoint(x: (fingers[0].x + fingers[1].x) / 2, y: (fingers[0].y + fingers[1].y) / 2)
+        guard let from = start else {
+            if min(fingers[0].x, fingers[1].x) <= 0.1 { start = (middle, time) } else { done = true }
+            return false
+        }
+        // fingers resting at the edge are not a swipe
+        if time - from.time >= 0.8 { done = true }
+        let across = middle.x - from.at.x
+        guard !done, across >= 0.15, across > abs(middle.y - from.at.y) * 2 else { return false }
+        done = true
+        return true
+    }
+}
 
 /// Recognises the chosen number of fingers moving up or down. Fed every touch frame of one trackpad.
 struct SwipeRecogniser {
@@ -79,6 +107,7 @@ private typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Voi
 
 private let lock = NSLock()
 private var recognisers: [UnsafeMutableRawPointer?: SwipeRecogniser] = [:]
+private var edges: [UnsafeMutableRawPointer?: EdgeRecogniser] = [:]
 private var onSwipe: ((Swipe) -> Void)?
 /// Keeps the devices alive.
 private var devices: CFArray?
@@ -104,6 +133,10 @@ private let frameArrived: FrameCallback = { device, touches, count, time, _ in
     if let swipe = recognisers[device, default: SwipeRecogniser()].feed(fingers, time: time, count: wanted), let onSwipe {
         noteOnce("swipe \(swipe) recognised")
         DispatchQueue.main.async { onSwipe(swipe) }
+    }
+    if edges[device, default: EdgeRecogniser()].feed(fingers, time: time), let onSwipe {
+        noteOnce("swipe from the left edge recognised")
+        DispatchQueue.main.async { onSwipe(.fromLeft) }
     }
     return 0
 }

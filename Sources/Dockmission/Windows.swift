@@ -157,15 +157,24 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 /// thread, all apps in parallel, with no second try for a slow one: what is remembered of it shows instead.
 @MainActor func listWindowsInBackground() async -> [AppWindows?] {
     let (apps, records) = runningApps()
+    return combine(await readInBackground(apps, records: records))
+}
+
+/// These apps' windows, read the same way without waiting for any other app. One with nothing to show is left out.
+@MainActor func listInBackground(_ pids: Set<pid_t>) async -> [AppWindows] {
+    let (apps, records) = runningApps()
+    return await readInBackground(apps.filter { pids.contains($0.processIdentifier) }, records: records).compactMap { merge($0) }
+}
+
+@MainActor private func readInBackground(_ apps: [NSRunningApplication], records: [pid_t: Int]) async -> [Reading] {
     let known = Dictionary(uniqueKeysWithValues: apps.map { ($0.processIdentifier, remembered($0)) })
-    let readings = await withTaskGroup(of: Reading.self) { group in
+    return await withTaskGroup(of: Reading.self) { group in
         for app in apps {
             let seen = known[app.processIdentifier] ?? []
             group.addTask { readWindows(of: app, records: records[app.processIdentifier] ?? 0, patient: false, remembered: seen) }
         }
         return await group.reduce(into: []) { $0.append($1) }
     }
-    return combine(readings)
 }
 
 @MainActor private func runningApps() -> ([NSRunningApplication], [pid_t: Int]) {
@@ -214,6 +223,16 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
         let listed = (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []).contains { CFEqual($0, window.element) }
         log("check \(name) window \(window.id): was remembered \(!window.here), app in front \(front), chosen window focused \(focused), listed on this desktop \(listed)")
     }
+}
+
+func setFrame(_ frame: CGRect, of window: Window) -> AXError {
+    var origin = frame.origin, size = frame.size
+    let position = AXValueCreate(.cgPoint, &origin)!
+    let moved = AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, position)
+    let sized = AXUIElementSetAttributeValue(window.element, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+    // again: an app may have held the first move back while the window still had its old size
+    _ = AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, position)
+    return moved != .success ? moved : sized
 }
 
 /// Presses the window's own close button, so the app can still ask about unsaved work.
