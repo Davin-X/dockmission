@@ -105,6 +105,7 @@ final class GridPanel: NSPanel {
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         center.addObserver(self, selector: #selector(appQuit), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        strip.mayCycle = { [weak self] in self?.gridUp == false }
         strip.activated(NSWorkspace.shared.frontmostApplication)
         takeSwitchKey()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in

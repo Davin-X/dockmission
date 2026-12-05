@@ -123,14 +123,14 @@ Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd
 
 ## Stage strip
 
-Choose **Stage Strip** in the menu bar icon's menu. The app in front stays on screen; the others are hidden and wait as pictures in a strip on the left of the main screen, which comes out when the pointer is pushed against the left edge, or two fingers swipe in from the trackpad's left edge. Click one to switch. To group two apps, drag a card out of the strip and drop it where you want that window, or ⇧-click it; both stay on screen together. An app with several windows shows as a stack: click the edge of a card behind to bring that window forward (up to three; more are counted). Scroll the strip when the cards do not all fit. Drag the handle on the strip's right side to resize it. Tick **Keep Strip Visible** to have it stay; windows under it are then moved aside. Choosing **Stage Strip** again shows every app.
+Choose **Stage Strip** in the menu bar icon's menu. The app in front stays on screen; the others are hidden and wait as pictures in a strip on the left of the main screen, which comes out when the pointer is pushed against the left edge, or two fingers swipe in from the trackpad's left edge. Click one to switch. To group apps, drag a card out of the strip and drop it where you want that window, or ⇧-click it; they stay on screen together. A group stays one when you switch away: it waits in the strip as a single stack with each app's icon, and picking it brings them all back. ⇧-clicking one of its apps onto another stage moves it there. Groups last until you switch the strip off or Dockmission quits. An app with several windows shows as a stack: click the edge of a card behind to bring that window forward (up to three; more are counted). Scroll the strip when the cards do not all fit. Drag the handle on the strip's right side to resize it. Tick **Keep Strip Visible** to have it stay; windows under it are then moved aside. Choosing **Stage Strip** again shows every app and breaks up the groups.
 
-While the strip is on, it also switches from the keyboard. Hold <kbd>⌥</kbd> and:
+While the strip is on, it also switches from the keyboard. With a group on stage, <kbd>⌥</kbd><kbd>`</kbd> goes round its windows, as <kbd>⌘</kbd><kbd>`</kbd> does within one app, passing over minimized ones; keep <kbd>⌥</kbd> held and tap again to see them in the strip. (Those keys cannot type a grave accent meanwhile.) Hold <kbd>⌥</kbd> and:
 
 | Keys | What happens |
 |---|---|
-| <kbd>Tab</kbd> | The strip comes out with the app used before highlighted; tap again to move down, <kbd>⇧</kbd><kbd>Tab</kbd> to move up |
-| <kbd>`</kbd> | Steps through the highlighted app's windows |
+| <kbd>Tab</kbd> | The strip comes out with the app or group used before highlighted, so a quick tap goes back to it; tap again to move down, <kbd>⇧</kbd><kbd>Tab</kbd> to move up |
+| <kbd>`</kbd> | Steps through the highlighted app's or group's windows |
 | Let go of <kbd>⌥</kbd> | Switches to the highlight |
 | <kbd>Space</kbd> | Puts it beside the current app instead |
 | <kbd>Esc</kbd> | Cancels |

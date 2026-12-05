@@ -52,3 +52,38 @@ import Testing
     #expect(wrapped(-1, by: 1, count: 3) == 0)
     #expect(wrapped(0, by: -1, count: 1) == 0)
 }
+
+@Test func aGroupComesBackWholeAndShowsAsOne() {
+    // 1 and 2 were put together: leaving keeps the group, and either brings both back
+    let groups = regrouped([], stage: [1, 2])
+    #expect(regrouped(groups, stage: [3]) == [[1, 2]])
+    #expect(nextStage([3], front: 2, groups: groups) == [1, 2])
+    // an app moved into another group leaves its old one, which with one app is no group
+    #expect(regrouped(groups, stage: [2, 3]) == [[2, 3]])
+    #expect(stripUnits([3, 2, 4, 1], groups: groups) == [[3], [2, 1], [4]])
+    // each app's leading window comes first, so one step goes to the other app
+    #expect(stacked([[10, 11], [20]]) == [10, 20, 11])
+}
+
+@Test func aQuickTapLandsOnTheNextTileOrWindow() {
+    #expect(tabTarget(count: 3, onStage: true) == 1)
+    // the desktop in front: the first tile is the way back
+    #expect(tabTarget(count: 3, onStage: false) == 0)
+    #expect(tabTarget(count: 1, onStage: true) == nil)
+    // three windows: tap after tap reaches each
+    #expect(windowAfter(4, in: [4, 7, 9]) == 1)
+    #expect(windowAfter(7, in: [4, 7, 9]) == 2)
+    #expect(windowAfter(9, in: [4, 7, 9]) == 0)
+    #expect(windowAfter(nil, in: [4, 7]) == 0)
+    #expect(windowAfter(4, in: [4]) == nil)
+}
+
+@Test func theSwitchersOwnTileGoesOnTopAndMovesNoOther() {
+    let area = CGRect(x: 0, y: 0, width: 800, height: 600)
+    let strip = stripSpan(2, above: 0, tile: 100, area: area)
+    let switching = stripSpan(3, above: 1, tile: 100, area: area)
+    #expect(strip == (200, 200))
+    #expect(switching == (200, 300))
+    // with no room above, it stays on screen
+    #expect(stripSpan(7, above: 1, tile: 100, area: area) == (0, 600))
+}
