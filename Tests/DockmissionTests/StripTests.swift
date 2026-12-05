@@ -116,3 +116,15 @@ import Testing
     #expect(!stripShows(true, pointer: over, screen: screen, strip: strip))
     #expect(!stripShows(false, pointer: over, screen: screen, strip: strip, previews: previews))
 }
+
+@Test func otherMonitorsAreReckonedFromThePrimary() {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let from = CGPoint(x: 40, y: 400)
+    #expect(leftOffEdge(from: from, to: CGPoint(x: -30, y: 400), screen: screen))
+    #expect(!leftOffEdge(from: from, to: CGPoint(x: 10, y: 400), screen: screen))
+    #expect(!leftOffEdge(from: CGPoint(x: -30, y: 400), to: CGPoint(x: -60, y: 400), screen: screen))
+    #expect(!leftOffEdge(from: from, to: CGPoint(x: -30, y: 1200), screen: screen))
+    // above the primary is negative; to the right is only further along
+    #expect(topLeft(CGRect(x: 0, y: 900, width: 1440, height: 800), primaryHeight: 900).minY == -800)
+    #expect(topLeft(CGRect(x: 1440, y: 0, width: 800, height: 600), primaryHeight: 900) == CGRect(x: 1440, y: 300, width: 800, height: 600))
+}

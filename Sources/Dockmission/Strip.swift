@@ -58,6 +58,17 @@ func stripShows(_ showing: Bool, pointer: CGPoint, screen: CGRect, strip: CGRect
     return showing && pointer.x < strip.maxX + 24 && pointer.y >= strip.minY && pointer.y <= strip.maxY
 }
 
+/// The pointer went off the main screen's left side, onto a monitor there. Moves are sampled, so it can skip right
+/// past the edge that brings the strip out.
+func leftOffEdge(from: CGPoint, to: CGPoint, screen: CGRect) -> Bool {
+    from.x >= screen.minX && to.x < screen.minX && to.y >= screen.minY && to.y <= screen.maxY
+}
+
+/// AppKit's coordinates, which start at the primary screen's bottom left, as the top-left ones windows are placed in.
+func topLeft(_ rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+    CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+}
+
 /// Where a window dragged out of the strip lands: its title bar under the pointer, all in the area. Top-left origin.
 func dropped(_ size: CGSize, at point: CGPoint, into area: CGRect) -> CGRect {
     fit(CGRect(origin: CGPoint(x: point.x - size.width / 2, y: point.y - 14), size: size), into: area)
@@ -337,6 +348,9 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     private var lead: [pid_t: Int] = [:]
     private var working: Task<Void, Never>?
     private var pointer: Any?
+    private var pointerWas: CGPoint?
+    /// The strip is out because the pointer went off to a monitor on the left.
+    private var strayed = false
     /// While ⌥ is held after ⌥Tab or ⌥`: the tiles and their windows as they were, and the highlight among them.
     private var switching: (choices: [Choice], tile: Int, window: Int)?
     private var releases: [Any] = []
@@ -399,13 +413,23 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     }
 
     private func pointerMoved() {
+        let point = NSEvent.mouseLocation, was = pointerWas
+        pointerWas = point
         guard switching == nil, !Prefs.stripKept, filled, let screen = NSScreen.screens.first else { return }
-        let show = stripShows(panel.isVisible, pointer: NSEvent.mouseLocation, screen: screen.frame, strip: panel.frame,
+        if let was, leftOffEdge(from: was, to: point, screen: screen.frame) {
+            reveal()
+            strayed = true
+            return
+        }
+        // gone well into the other monitor: it was not the strip that was wanted
+        if strayed && point.x < screen.frame.minX - 80 { return hide() }
+        let show = stripShows(panel.isVisible, pointer: point, screen: screen.frame, strip: panel.frame,
                               previews: previews.isVisible ? previews.frame : nil)
         if let held {
             if !show { return }
             held.cancel()
             self.held = nil
+            strayed = false
         }
         if show == panel.isVisible { return }
         if show { return appear() }
@@ -416,6 +440,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     func reveal() {
         guard switching == nil, Prefs.stage, !Prefs.stripKept, filled else { return }
         held?.cancel()
+        strayed = false
         appear()
         held = Task {
             try? await Task.sleep(for: .seconds(4))
@@ -437,6 +462,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         stopHovering()
         held?.cancel()
         held = nil
+        strayed = false
         panel.orderOut(nil)
     }
 
@@ -589,11 +615,13 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     private func makeRoom() {
         guard filled, let screen = NSScreen.screens.first else { return }
         let area = screen.visibleFrame
-        let free = CGRect(x: area.minX + width, y: screen.frame.height - area.maxY,
-                          width: area.width - width, height: area.height)
+        let top = topLeft(area, primaryHeight: screen.frame.height)
+        let column = CGRect(x: top.minX, y: top.minY, width: width, height: top.height)
+        let free = CGRect(x: column.maxX, y: top.minY, width: top.width - width, height: top.height)
         for entry in listed where stage.contains(entry.id) {
             for window in entry.windows where window.here && !window.minimized {
-                guard let place = windowFrame(window), place.minX < free.minX, place.maxX > area.minX else { continue }
+                // only what is under the strip: a window on another monitor stays there
+                guard let place = windowFrame(window), place.intersects(column) else { continue }
                 let code = setFrame(fit(place, into: free), of: window)
                 if code != .success { log("stage: move \(entry.name): code \(code.rawValue)") }
             }
@@ -636,9 +664,6 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             return showPreviews()
         }
         guard Prefs.stage else { return }
-        // asked again: a window opened since the last switch of app must be among them
-        // shortcut: asked on the main thread, 0.3 s at most for an app that hangs
-        listed = listed.map { stage.contains($0.id) ? listWindows(of: $0.app, patient: false) ?? $0 : $0 }
         // like ⌘`, it passes over minimized windows
         startSwitch(windows: true) { choices, onStage in
             guard onStage else { return nil }
@@ -782,6 +807,9 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
 
     /// `start` picks the first highlight, told whether the first tile is the one in front.
     private func startSwitch(windows: Bool, _ start: (inout [Choice], Bool) -> (Int, Int)?) {
+        // asked again: a window opened since the last switch of app must be among them
+        // shortcut: asked on the main thread, 0.3 s at most for an app that hangs
+        listed = listed.map { stage.contains($0.id) ? listWindows(of: $0.app, patient: false) ?? $0 : $0 }
         // grouped apps stay on screen, so their front window has not been noted on leaving
         listed.filter { stage.contains($0.id) }.forEach(noteLead)
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -840,7 +868,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         return ghost
     }()
 
-    /// Letting go right of the strip puts the app beside the stage, its window where it was dropped.
+    /// Letting go right of the strip, or on another monitor, puts the app beside the stage, its window where it was dropped.
     private func carried(_ pid: pid_t, window id: Int, done: Bool) {
         // or a strip brought out by a swipe would go away mid-drag
         held?.cancel()
@@ -858,7 +886,9 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             return
         }
         ghost.orderOut(nil)
-        if point.x > panel.frame.maxX { pick(pid, window: id, add: true, at: point) }
+        if point.x > panel.frame.maxX || NSScreen.screens.dropFirst().contains(where: { $0.frame.contains(point) }) {
+            pick(pid, window: id, add: true, at: point)
+        }
     }
 
     private func pick(_ pid: pid_t, window id: Int, add: Bool, at drop: CGPoint? = nil) {
@@ -874,10 +904,11 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         picked = pid
         if !Prefs.stripKept { hide() }
         switchTo(window, of: entry.app)
-        if let drop, let screen = NSScreen.screens.first, let place = windowFrame(window) {
-            let area = screen.visibleFrame
-            let top = CGRect(x: area.minX, y: screen.frame.height - area.maxY, width: area.width, height: area.height)
-            let code = setFrame(dropped(place.size, at: CGPoint(x: drop.x, y: screen.frame.height - drop.y), into: top), of: window)
+        if let drop, let primary = NSScreen.screens.first, let place = windowFrame(window) {
+            let screen = NSScreen.screens.first { $0.frame.contains(drop) } ?? primary
+            let area = topLeft(screen.visibleFrame, primaryHeight: primary.frame.height)
+            let at = CGPoint(x: drop.x, y: primary.frame.height - drop.y)
+            let code = setFrame(dropped(place.size, at: at, into: area), of: window)
             if code != .success { log("stage: drop \(entry.name): code \(code.rawValue)") }
         }
     }
