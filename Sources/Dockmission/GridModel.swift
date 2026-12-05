@@ -11,6 +11,8 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
     return pictures.filter { listed.contains($0.key) }
 }
 
+@MainActor func lastPreview(of window: Int) -> CGImage? { lastPreviews[window] }
+
 /// `apps` must be every app's list, or pictures of the others are dropped.
 @MainActor func forgetPreviews(allBut apps: [AppWindows?]) { lastPreviews = stillListed(lastPreviews, in: apps) }
 

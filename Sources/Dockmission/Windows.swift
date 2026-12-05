@@ -216,6 +216,24 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
     }
 }
 
+/// Nil when the app does not say.
+func windowFrame(_ window: Window) -> CGRect? {
+    var origin = CGPoint.zero, size = CGSize.zero
+    guard let p = attribute(window.element, kAXPositionAttribute), let s = attribute(window.element, kAXSizeAttribute),
+          AXValueGetValue(p as! AXValue, .cgPoint, &origin), AXValueGetValue(s as! AXValue, .cgSize, &size) else { return nil }
+    return CGRect(origin: origin, size: size)
+}
+
+func setFrame(_ frame: CGRect, of window: Window) -> AXError {
+    var origin = frame.origin, size = frame.size
+    let position = AXValueCreate(.cgPoint, &origin)!
+    let moved = AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, position)
+    let sized = AXUIElementSetAttributeValue(window.element, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+    // again: an app may have held the first move back while the window still had its old size
+    _ = AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, position)
+    return moved != .success ? moved : sized
+}
+
 /// Presses the window's own close button, so the app can still ask about unsaved work.
 func closeWindow(_ window: Window) -> AXError {
     guard let button = attribute(window.element, kAXCloseButtonAttribute) else { return .attributeUnsupported }

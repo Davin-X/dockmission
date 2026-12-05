@@ -28,6 +28,19 @@ private func fires(_ frames: [[CGPoint]], every seconds: Double = 0.02) -> [Swip
     #expect(fires([fingers(3, y: 0.3), fingers(4, y: 0.3), fingers(3, y: 0.3), fingers(3, y: 0.7)]) == [])
 }
 
+@Test func onlyTwoFingersComingInFromTheLeftEdgeFire() {
+    func fired(from x: Double, to end: Double, fingers n: Int = 2, taking time: Double = 0.2) -> Bool {
+        var recogniser = EdgeRecogniser()
+        let a = recogniser.feed(fingers(n, x: x, y: 0.5), time: 0)
+        return recogniser.feed(fingers(n, x: end, y: 0.5), time: time) || a
+    }
+    #expect(fired(from: 0.03, to: 0.3))
+    #expect(!fired(from: 0.4, to: 0.7))
+    #expect(!fired(from: 0.03, to: 0.1))
+    #expect(!fired(from: 0.03, to: 0.3, fingers: 3))
+    #expect(!fired(from: 0.03, to: 0.3, taking: 1))
+}
+
 @Test func fourFingersCanBeChosenInstead() {
     func fired(_ n: Int) -> Bool {
         var swipe = SwipeRecogniser()

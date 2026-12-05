@@ -9,6 +9,16 @@ struct Shortcut: Equatable {
     /// The key's name as typed when it was recorded, as codes do not name keys on every layout.
     let key: String
 
+    // The strip's switcher: fixed, and not ones to record, so `isSafe` does not apply. The first is taken while
+    // the strip is on, the rest only while its ⌥ is held.
+    static let switchApps = option(kVK_Tab, "⇥"), switchBack = option(kVK_Tab, "⇥", shiftKey),
+               switchWindows = option(kVK_ANSI_Grave, "`"), switchGroup = option(kVK_Space, "Space"),
+               switchCancel = option(kVK_Escape, "⎋")
+
+    private static func option(_ code: Int, _ key: String, _ more: Int = 0) -> Shortcut {
+        Shortcut(code: UInt32(code), modifiers: UInt32(optionKey | more), key: key)
+    }
+
     static let standard = Shortcut(code: UInt32(kVK_ANSI_G), modifiers: UInt32(controlKey | optionKey), key: "G")
 
     var title: String {
@@ -59,16 +69,27 @@ struct Shortcut: Equatable {
     }
 }
 
-/// The one system-wide shortcut. `pressed` runs on the main thread.
+/// A system-wide shortcut; each needs its own `id`. `pressed` runs on the main thread.
 @MainActor final class HotKey {
     private var registered: EventHotKeyRef?
-    private static var pressed: (@MainActor () -> Void)?
+    private let id: UInt32
+    private static var actions: [UInt32: @MainActor () -> Void] = [:]
+    private static var listening = false
 
-    init(pressed: @escaping @MainActor () -> Void) {
-        Self.pressed = pressed
+    init(id: UInt32 = 1, pressed: @escaping @MainActor () -> Void) {
+        self.id = id
+        Self.actions[id] = pressed
+        // one handler for all: a second would never be reached past the first
+        if Self.listening { return }
+        Self.listening = true
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            MainActor.assumeIsolated { HotKey.pressed?() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var pressed = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                           nil, MemoryLayout<EventHotKeyID>.size, nil, &pressed)
+            guard status == noErr else { return status }
+            let which = pressed.id
+            MainActor.assumeIsolated { HotKey.actions[which]?() }
             return noErr
         }, 1, &spec, nil, nil)
     }
@@ -76,8 +97,8 @@ struct Shortcut: Equatable {
     /// False when the system refuses, usually because the keys are taken.
     func register(_ shortcut: Shortcut) -> Bool {
         unregister()
-        let id = EventHotKeyID(signature: 0x5747_5244, id: 1)
-        return RegisterEventHotKey(shortcut.code, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &registered) == noErr
+        let name = EventHotKeyID(signature: 0x5747_5244, id: id)
+        return RegisterEventHotKey(shortcut.code, shortcut.modifiers, name, GetApplicationEventTarget(), 0, &registered) == noErr
     }
 
     func unregister() {

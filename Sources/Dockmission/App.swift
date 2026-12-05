@@ -25,6 +25,13 @@ final class GridPanel: NSPanel {
     private let dailyUpdateCheck = NSBackgroundActivityScheduler(identifier: "io.github.davin-x.dockmission.update")
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
     private var settingsModel: SettingsModel!
+    private let strip = StageStrip()
+    private lazy var switchKey = HotKey(id: 2) { [weak self] in
+        guard let self, !gridUp else { return }
+        strip.switchApps(by: 1)
+    }
+    private var stageItem: NSMenuItem!
+    private var keptItem: NSMenuItem!
     private lazy var settings = SettingsWindow(model: settingsModel)
     private weak var current: GridModel?
     /// The app that had the keyboard before the grid opened.
@@ -60,6 +67,8 @@ final class GridPanel: NSPanel {
         let menu = NSMenu()
         showItem = add("", #selector(show), to: menu)
         nameShowItem()
+        stageItem = add("Stage Strip", #selector(toggleStrip), to: menu)
+        keptItem = add("Keep Strip Visible", #selector(toggleKept), to: menu)
         menu.delegate = self
         menu.addItem(.separator())
         add("About Dockmission", #selector(showAbout), to: menu)
@@ -95,6 +104,9 @@ final class GridPanel: NSPanel {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(desktopChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        center.addObserver(self, selector: #selector(appQuit), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        strip.activated(NSWorkspace.shared.frontmostApplication)
+        takeSwitchKey()
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             log("app lost front, grid hides if open")
             MainActor.assumeIsolated {
@@ -144,8 +156,31 @@ final class GridPanel: NSPanel {
         settings.show()
     }
 
+    @objc private func toggleStrip() {
+        UserDefaults.standard.set(!Prefs.stage, forKey: Prefs.stageKey)
+        if Prefs.stage { strip.activated(NSWorkspace.shared.frontmostApplication) } else { strip.switchedOff() }
+        takeSwitchKey()
+    }
+
+    /// Held only while the strip is on, so other apps keep ⌥Tab otherwise.
+    private func takeSwitchKey() {
+        guard Prefs.stage else { return switchKey.unregister() }
+        log("switcher key: registered \(switchKey.register(.switchApps))")
+    }
+
+    @objc private func toggleKept() {
+        UserDefaults.standard.set(!Prefs.stripKept, forKey: Prefs.stripKeptKey)
+        if Prefs.stage { strip.keptChanged(front: NSWorkspace.shared.frontmostApplication) }
+    }
+
+    @objc private func appQuit() { strip.activated(NSWorkspace.shared.frontmostApplication) }
+
     /// Looked at as the menu opens, so the switch in Settings needs no telling.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        stageItem.state = Prefs.stage ? .on : .off
+        keptItem.state = Prefs.stripKept ? .on : .off
+        keptItem.isEnabled = Prefs.stage
+        menu.autoenablesItems = false
         updateItem.isHidden = !Prefs.updates || newerVersion == nil
         updateItem.title = "Update available: \(newerVersion ?? "")…"
     }
@@ -216,6 +251,7 @@ final class GridPanel: NSPanel {
         if front?.bundleIdentifier != "com.apple.screencaptureui" { dock.hide("another app came forward") }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(scanFront), object: nil)
         perform(#selector(scanFront), with: nil, afterDelay: 0.3)
+        strip.activated(front)
     }
 
     @objc private func scanFront() {
@@ -300,6 +336,11 @@ final class GridPanel: NSPanel {
 
     /// Up opens the grid, down closes it; either does nothing when the grid is already that way.
     private func swiped(_ swipe: Swipe) {
+        // the strip has its own switch, so the grid's swipe setting does not apply
+        if swipe == .fromLeft {
+            if !gridUp { strip.reveal() }
+            return
+        }
         if !Prefs.swipe || gridUp == (swipe == .up) { return }
         if swipe == .up {
             log("grid: asked for by swipe")
@@ -312,6 +353,7 @@ final class GridPanel: NSPanel {
     }
 
     @objc func show() {
+        strip.cancelSwitch()
         guard opening == nil else { return }
         dock.hide("grid opened", atOnce: true)
         if !(panel.isVisible && NSApp.isActive) {

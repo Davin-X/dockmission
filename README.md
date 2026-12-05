@@ -121,6 +121,20 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 
 Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, Dock cards, what resting on a card does, both permissions, opening at login, and the update check.
 
+## Stage strip
+
+Choose **Stage Strip** in the menu bar icon's menu. The app in front stays on screen; the others are hidden and wait as pictures in a strip on the left of the main screen, which comes out when the pointer is pushed against the left edge, or two fingers swipe in from the trackpad's left edge. Click one to switch. To group two apps, drag a card out of the strip and drop it where you want that window, or ⇧-click it; both stay on screen together. An app with several windows shows as a stack: click the edge of a card behind to bring that window forward (up to three; more are counted). Scroll the strip when the cards do not all fit. Drag the handle on the strip's right side to resize it. Tick **Keep Strip Visible** to have it stay; windows under it are then moved aside. Choosing **Stage Strip** again shows every app.
+
+While the strip is on, it also switches from the keyboard. Hold <kbd>⌥</kbd> and:
+
+| Keys | What happens |
+|---|---|
+| <kbd>Tab</kbd> | The strip comes out with the app used before highlighted; tap again to move down, <kbd>⇧</kbd><kbd>Tab</kbd> to move up |
+| <kbd>`</kbd> | Steps through the highlighted app's windows |
+| Let go of <kbd>⌥</kbd> | Switches to the highlight |
+| <kbd>Space</kbd> | Puts it beside the current app instead |
+| <kbd>Esc</kbd> | Cancels |
+
 ## Good to know
 
 - macOS only lists windows on the current desktop, so Dockmission remembers the ones it has seen. An app with no window seen yet says "not seen yet"; clicking it opens the app.
@@ -151,6 +165,7 @@ Sources/Dockmission/
   Layout.swift      card placement and arrow-key rules
   Settings.swift    the Settings window and saved choices
   HotKey.swift      the system-wide shortcut
+  Strip.swift      the stage strip
   Swipe.swift       trackpad swipes (private framework)
   Updates.swift     asking GitHub for a newer release
   Stall.swift       records what the app was doing when it stopped responding

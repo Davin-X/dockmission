@@ -59,6 +59,17 @@ private let windowNumber: ((AXUIElement) -> CGWindowID?)? = {
     }
 }
 
+/// Some apps (VS Code is one) draw nothing while hidden, yet the capture succeeds, wholly clear.
+func drewNothing(_ image: CGImage) -> Bool {
+    var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
+    return pixels.withUnsafeMutableBytes { buffer in
+        guard let context = CGContext(data: buffer.baseAddress, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32 * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        return stride(from: 3, to: buffer.count, by: 4).allSatisfy { buffer[$0] < 20 }
+    }
+}
+
 /// Takes a picture of each window that can be found and hands them over as they arrive.
 /// Pictures of windows are as private as their titles: they stay in memory and are never saved or logged.
 @MainActor func capturePreviews(of windows: [Window], app: pid_t, longestSide: CGFloat = 400, from listed: SCShareableContent? = nil, deliver: @escaping @MainActor (Int, CGImage) -> Void) async {
@@ -104,7 +115,8 @@ private let windowNumber: ((AXUIElement) -> CGWindowID?)? = {
             }
         }
         for await (id, image) in group {
-            if let image { deliver(id, image) } else { failed += 1 }
+            // a clear one counts as failed, so the picture taken before is kept
+            if let image, !drewNothing(image) { deliver(id, image) } else { failed += 1 }
         }
     }
     log("previews \(NSRunningApplication(processIdentifier: app)?.localizedName ?? "?"): \(wanted.count) windows, \(matched) matched, \(failed) failed")

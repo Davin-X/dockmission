@@ -15,6 +15,10 @@ enum Prefs {
         let saved = UserDefaults.standard.integer(forKey: swipeFingersKey)
         return saved == 3 || saved == 4 ? saved : suggested
     }
+    static let stageKey = "stageStrip", stripKeptKey = "stripKept", stripWidthKey = "stripWidth"
+    static var stripKept: Bool { UserDefaults.standard.bool(forKey: stripKeptKey) }
+    /// Off until chosen: it hides other apps on every switch.
+    static var stage: Bool { UserDefaults.standard.bool(forKey: stageKey) }
     /// All are on until switched off.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
 }
