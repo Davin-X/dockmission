@@ -152,10 +152,6 @@ private func showing(_ entry: AppWindows) -> Bool { entry.windows.contains { $0.
     return all.compactMap { $0 }
 }
 
-@MainActor private func showAllApps() {
-    for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && app.isHidden { app.unhide() }
-}
-
 private struct StripWindow: Identifiable {
     let id: Int
     let app: pid_t
@@ -377,6 +373,9 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     // shortcut: no way to take one app out; ⇧-clicking it onto another stage moves it, and switching the strip off clears all.
     private var groups: [Set<pid_t>] = []
     private var used: [pid_t] = []
+    /// The apps the strip hid, which it owes back; one hidden with ⌘H while it is on stays hidden.
+    // shortcut: an app hidden before the strip started is shown to be pictured and then hidden here, so it counts too; remember those apart if people mind.
+    private var hidByStrip: Set<pid_t> = []
     /// The app picked in the strip, which counts even if it is the Finder.
     private var picked: pid_t?
     /// Apps found hidden have still to be shown once, to be pictured.
@@ -444,7 +443,8 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         // switched on again, it must start from a full read
         listed = []
         hide()
-        showAllApps()
+        for app in NSWorkspace.shared.runningApplications where hidByStrip.contains(app.processIdentifier) { app.unhide() }
+        hidByStrip = []
     }
 
     /// `front` has come to the front, or the strip has just been switched on.
@@ -539,6 +539,8 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         if arranging {
             let before = stage
             stage = nextStage(stage, front: pid, groups: groups)
+            // back on screen, it is no longer owed: hiding it again would be the user's doing
+            hidByStrip.subtract(stage)
             groups = regrouped(groups, stage: stage)
             // before anything is waited for: a switch that cuts this short would leave them hidden for good
             if stage != before { bringBack(apps, front: pid) }
@@ -594,6 +596,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         for entry in leaving {
             noteLead(entry)
             entry.app.hide()
+            hidByStrip.insert(entry.id)
         }
         log("stage: hid \(leaving.count) apps in \(Int(Date().timeIntervalSince(began) * 1000)) ms, \(blank.count) pictured first")
     }
