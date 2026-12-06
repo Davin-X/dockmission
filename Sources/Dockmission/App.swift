@@ -38,6 +38,8 @@ final class GridPanel: NSPanel {
     private var keptItem: NSMenuItem!
     private lazy var settings = SettingsWindow(model: settingsModel)
     private weak var current: GridModel?
+    /// The app in front before Settings took over, which the strip should put on stage when switched on there.
+    private weak var lastOther: NSRunningApplication?
     /// The app that had the keyboard before the grid opened.
     private var previous: NSRunningApplication?
     /// Set while the apps are being asked for their windows, before the grid appears.
@@ -172,7 +174,10 @@ final class GridPanel: NSPanel {
     private func setStrip(_ on: Bool) {
         guard on != Prefs.stage else { return }
         UserDefaults.standard.set(on, forKey: Prefs.stageKey)
-        if Prefs.stage { strip.activated(NSWorkspace.shared.frontmostApplication) } else { strip.switchedOff() }
+        if Prefs.stage {
+            let front = NSWorkspace.shared.frontmostApplication
+            strip.activated(front?.processIdentifier == getpid() ? lastOther : front)
+        } else { strip.switchedOff() }
         takeSwitchKey()
     }
 
@@ -268,6 +273,7 @@ final class GridPanel: NSPanel {
         if front?.bundleIdentifier != "com.apple.screencaptureui" { dock.hide("another app came forward") }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(scanFront), object: nil)
         perform(#selector(scanFront), with: nil, afterDelay: 0.3)
+        if let front, front.processIdentifier != getpid() { lastOther = front }
         strip.activated(front)
     }
 
