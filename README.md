@@ -119,7 +119,7 @@ Pictures are taken when you visit an app and when the grid opens. They stay in m
 | `Tab`, `Shift`+`Tab` | Show the next or previous app's windows, the first one chosen |
 | Arrows, `Return`, `Esc` | Move, open, go back or close |
 
-Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, Dock cards, what resting on a card does, both permissions, opening at login, and the update check.
+Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd><kbd>,</kbd> while the grid is open, or the Dock-shaped menu bar icon → Settings…) has the shortcut, the swipe and its finger count, the Stage Strip, Dock cards, what resting on a card does, both permissions, opening at login, and the update check.
 
 ## Stage strip
 

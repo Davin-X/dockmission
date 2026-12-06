@@ -38,16 +38,20 @@ enum Prefs {
     @ObservationIgnored private let register: (Shortcut) -> Bool
     @ObservationIgnored private let unregister: () -> Void
     @ObservationIgnored private let changed: () -> Void
+    /// Switches the stage strip on or off, as its menu item does.
+    @ObservationIgnored let setStrip: (Bool) -> Void
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var monitor: Any?
 
     init(swipeAvailable: Bool, defaults: UserDefaults = .standard, register: @escaping (Shortcut) -> Bool,
-         unregister: @escaping () -> Void, changed: @escaping () -> Void = {}) {
+         unregister: @escaping () -> Void, changed: @escaping () -> Void = {},
+         setStrip: @escaping (Bool) -> Void = { _ in }) {
         self.swipeAvailable = swipeAvailable
         self.defaults = defaults
         self.register = register
         self.unregister = unregister
         self.changed = changed
+        self.setStrip = setStrip
         let saved = Shortcut.saved(in: defaults)
         shortcut = saved
         shortcutWorks = register(saved)
@@ -140,6 +144,8 @@ struct SettingsView: View {
     @AppStorage(Background.key) private var background = Background.wallpaper
     @AppStorage(Prefs.dockCardsKey) private var dockCards = true
     @AppStorage(Prefs.updatesKey) private var updates = true
+    /// Read here so the switch follows the menu bar menu; changing it goes through the model, which starts or stops the strip.
+    @AppStorage(Prefs.stageKey) private var stage = false
     @AppStorage(CardRest.key) private var cardRest = CardRest.steps.rawValue
 
     var body: some View {
@@ -176,6 +182,10 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 caption("Open the grid again to see the change.")
+            }
+            Section("Stage Strip") {
+                Toggle("Keep the app in front and the others in a strip", isOn: Binding(get: { stage }, set: { model.setStrip($0) }))
+                caption("Other apps wait at the left edge. Hold ⌥ and tap Tab to switch apps, or ` for windows.")
             }
             Section("Dock") {
                 Toggle("Show window cards over Dock icons", isOn: $dockCards)
