@@ -64,7 +64,8 @@ final class GridPanel: NSPanel {
         settingsModel = SettingsModel(swipeAvailable: swipes,
                                       register: { [weak self] in self?.hotKey.register($0) ?? false },
                                       unregister: { [weak self] in self?.hotKey.unregister() },
-                                      changed: { [weak self] in self?.nameShowItem() })
+                                      changed: { [weak self] in self?.nameShowItem() },
+                                      setStrip: { [weak self] in self?.setStrip($0) })
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "Dockmission")
         statusItem.button?.setAccessibilityLabel("Dockmission")
@@ -166,8 +167,11 @@ final class GridPanel: NSPanel {
         if Prefs.stage { strip.switchedOff() }
     }
 
-    @objc private func toggleStrip() {
-        UserDefaults.standard.set(!Prefs.stage, forKey: Prefs.stageKey)
+    @objc private func toggleStrip() { setStrip(!Prefs.stage) }
+
+    private func setStrip(_ on: Bool) {
+        guard on != Prefs.stage else { return }
+        UserDefaults.standard.set(on, forKey: Prefs.stageKey)
         if Prefs.stage { strip.activated(NSWorkspace.shared.frontmostApplication) } else { strip.switchedOff() }
         takeSwitchKey()
     }
