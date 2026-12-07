@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Dockmission
 
@@ -14,4 +15,12 @@ import Testing
     #expect(tag(redirectedTo: "https://github.com/Davin-X/dockmission/releases/tag/v0.2.0") == "v0.2.0")
     #expect(tag(redirectedTo: "https://github.com/Davin-X/dockmission/releases") == nil)
     #expect(tag(redirectedTo: nil) == nil)
+}
+
+@Test func launchChecksWaitAlmostADay() {
+    let now = Date()
+    #expect(!due(last: now.addingTimeInterval(-22 * 3600), now: now))
+    #expect(due(last: now.addingTimeInterval(-24 * 3600), now: now))
+    #expect(due(last: .distantPast, now: now))
+    #expect(newer(tag: "", than: "0.2.0") == nil) // no saved tag, no notice
 }

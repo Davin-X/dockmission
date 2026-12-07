@@ -35,14 +35,19 @@ func tag(redirectedTo location: String?) -> String? {
     return String(location[range.upperBound...])
 }
 
+/// Launching again and again must not ask again; the daily timer fires just under 24 h after the launch check.
+func due(last: Date, now: Date = Date()) -> Bool { now.timeIntervalSince(last) >= 23 * 60 * 60 }
+
 /// Asks GitHub for the latest release, if the switch is on or the user `asked`. False when there is no answer.
 /// Reads the website's redirect, not the API: the API allows 60 calls an hour per address, the website has no such limit.
 @discardableResult @MainActor func checkForUpdates(asked: Bool = false) async -> Bool {
     // no version outside the app bundle, so tests and `swift run` never go to the network
     guard asked || Prefs.updates, let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return false }
-    // launching again and again must not ask again; the daily timer fires just under 24 h after the launch check
-    let last = UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date ?? .distantPast
-    if !asked, Date().timeIntervalSince(last) < 23 * 60 * 60 { return true }
+    let defaults = UserDefaults.standard
+    if !asked, !due(last: defaults.object(forKey: "lastUpdateCheck") as? Date ?? .distantPast) {
+        newerVersion = newer(tag: defaults.string(forKey: "lastUpdateTag") ?? "", than: current) // a relaunch keeps the notice
+        return true
+    }
     let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     defer { session.finishTasksAndInvalidate() }
     do {
@@ -52,7 +57,8 @@ func tag(redirectedTo location: String?) -> String? {
             log("update check: failed, status \(http?.statusCode ?? 0)")
             return false
         }
-        UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
+        defaults.set(Date(), forKey: "lastUpdateCheck")
+        defaults.set(latest, forKey: "lastUpdateTag")
         newerVersion = newer(tag: latest, than: current)
         log("update check: \(newerVersion.map { "\($0) available" } ?? "nothing newer")")
         return true
