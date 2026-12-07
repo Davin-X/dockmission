@@ -210,7 +210,7 @@ Tag each release with its version, such as `v0.2.0`: the update check ignores an
 
 ## Feedback
 
-Dockmission is early, and reports of what does and does not work are welcome: [open an issue](https://github.com/Davin-X/dockmission/issues/new). It helps to say:
+Dockmission is early, and reports of what does and does not work are welcome: [open an issue](https://github.com/Davin-X/dockmission/issues/new). Questions and ideas go in [Discussions](https://github.com/Davin-X/dockmission/discussions). It helps to say, in an issue:
 
 - your macOS version and Mac model, and which trackpad you use
 - whether installing and the permissions went smoothly
