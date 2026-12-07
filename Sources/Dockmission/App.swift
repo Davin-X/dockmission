@@ -227,7 +227,7 @@ final class GridPanel: NSPanel {
         let found = answered ? newerVersion : nil
         if !answered {
             alert.messageText = "Could not check for updates"
-            alert.informativeText = "GitHub gave no release. Try again later."
+            alert.informativeText = "Could not read the latest release from GitHub. Try again later."
         } else if let found {
             alert.messageText = "Dockmission \(found) is available"
             alert.addButton(withTitle: "Open Releases Page")
