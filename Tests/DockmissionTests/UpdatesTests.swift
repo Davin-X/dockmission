@@ -9,3 +9,9 @@ import Testing
         #expect(newer(tag: tag, than: "0.1.0") == nil, "\(tag)")
     }
 }
+
+@Test func tagFromRedirect() {
+    #expect(tag(redirectedTo: "https://github.com/Davin-X/dockmission/releases/tag/v0.2.0") == "v0.2.0")
+    #expect(tag(redirectedTo: "https://github.com/Davin-X/dockmission/releases") == nil)
+    #expect(tag(redirectedTo: nil) == nil)
+}
