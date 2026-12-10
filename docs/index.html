@@ -24,7 +24,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><a class="brand" href="#main"><img src="apple-touch-icon.png" alt="" width="40" height="40">Dockmission</a>
-<nav aria-label="Page"><a href="#features">Features</a><a href="#install">Install</a><a href="#keys">Keys</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/dockmission">Source<span aria-hidden="true"> ↗</span></a></nav></header>
+<nav aria-label="Page"><a href="#features">Features</a><a href="#install">Install</a><a href="#keys">Keys</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/dockmission">Source<span aria-hidden="true"> ↗</span></a><button id="theme" type="button" aria-label="Switch light or dark theme">◐</button></nav></header>
 <main id="main">
 <section class="hero">
 <img src="icon.png" alt="" width="112" height="112">
@@ -82,4 +82,21 @@
 </div></section>
 </main>
 <footer><span>Dockmission for macOS · not affiliated with Apple</span><span><a href="https://davin-x.github.io/">More apps</a> · <a href="https://github.com/Davin-X/dockmission">Source</a> · <a href="https://github.com/Davin-X/dockmission/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/Davin-X/dockmission/issues">Report an issue</a> · <a href="https://github.com/Davin-X/dockmission/discussions">Discussions</a></span></footer>
+<script>
+(() => {
+  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)');
+  const darkShots = document.querySelectorAll('source[media="(prefers-color-scheme: dark)"]');
+  function apply(theme) {
+    if (theme !== 'light' && theme !== 'dark') return;
+    root.dataset.theme = theme;
+    darkShots.forEach(s => s.media = theme === 'dark' ? 'all' : 'not all');
+  }
+  try { apply(localStorage.getItem('app-theme')); } catch (e) {}
+  document.getElementById('theme').onclick = () => {
+    const next = (root.dataset.theme || (system.matches ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark';
+    apply(next);
+    try { localStorage.setItem('app-theme', next); } catch (e) {}
+  };
+})();
+</script>
 </body></html>
