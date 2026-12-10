@@ -218,6 +218,17 @@ Dockmission is early, and reports of what does and does not work are welcome: [o
 
 For a bug, `~/Library/Logs/Dockmission.log` usually shows what happened. It names the apps you run, so read it before attaching it.
 
+## More Mac apps by me
+
+| | App | What it does |
+|:-:|---|---|
+| <a href="https://davin-x.github.io/project-purge/"><img src="https://davin-x.github.io/project-purge/icon.svg" width="40" alt=""></a> | [**Project Purge**](https://davin-x.github.io/project-purge/) | See what's eating your developer disk, and clean it safely |
+| <a href="https://davin-x.github.io/visto-gallery/"><img src="https://davin-x.github.io/icons/vistogallery.png" width="40" alt=""></a> | [**VistoGallery**](https://davin-x.github.io/visto-gallery/) | Photo viewer, RAW editor and duplicate cleaner, with no cloud lock-in |
+| <a href="https://davin-x.github.io/mergefolders/"><img src="https://davin-x.github.io/icons/mergefolders.png" width="40" alt=""></a> | [**Merge Folders**](https://davin-x.github.io/mergefolders/) | Merge folders from Finder or Terminal without overwriting files |
+| <a href="https://github.com/Davin-X/nymbra"><img src="https://davin-x.github.io/icons/nymbra.png" width="40" alt=""></a> | [**Nymbra**](https://github.com/Davin-X/nymbra) | A native terminal emulator written from scratch |
+
+All of them: [davin-x.github.io](https://davin-x.github.io/)
+
 ## License
 
 [MIT](LICENSE). Dockmission is a personal project and is not affiliated with Apple. Mission Control and macOS are Apple's trademarks.

@@ -1,4 +1,11 @@
-:root { color-scheme:light; --ink:#241a12; --paper:#faf6f0; --line:#dccfbf; --accent:#d9772b }
+:root { color-scheme:light dark; --ink:light-dark(#241a12,#f3e9df); --paper:light-dark(#faf6f0,#17110d); --line:light-dark(#dccfbf,#3b3027); --accent:#d9772b }
+:root[data-theme=light] { color-scheme:light }
+:root[data-theme=dark] { color-scheme:dark }
+#theme { border:0; background:none; color:inherit; font:inherit; font-size:1.2rem; cursor:pointer; padding:0 .3rem }
+#theme svg { display:block }
+#theme .sun, :root[data-theme=dark] #theme .moon { display:none }
+:root[data-theme=dark] #theme .sun { display:block }
+@media (prefers-color-scheme:dark) { :root:not([data-theme=light]) #theme .sun { display:block } :root:not([data-theme=light]) #theme .moon { display:none } }
 * { box-sizing:border-box }
 body { margin:0; color:var(--ink); background:var(--paper); font:17px/1.6 -apple-system,"Avenir Next",sans-serif }
 header,main,footer { width:min(1100px,90%); margin:auto }
@@ -10,9 +17,9 @@ a { color:inherit; text-underline-offset:4px }
 nav a:hover,.brand:hover { text-decoration:underline }
 .hero { text-align:center; padding:clamp(2.5rem,6vw,5rem) 0 }
 h1 { font-size:clamp(2.3rem,5.5vw,4rem); line-height:1.08; letter-spacing:-.03em; max-width:18ch; margin:.4em auto }
-h1 em { font-style:normal; color:#a85412 }
+h1 em { font-style:normal; color:light-dark(#a85412,#f0a060) }
 .hero p { max-width:56ch; margin-inline:auto }
-.button { display:inline-block; padding:.7em 1.4em; border-radius:6px; background:var(--accent); color:var(--ink); font-weight:650; margin-top:.5rem }
+.button { display:inline-block; padding:.7em 1.4em; border-radius:6px; background:var(--accent); color:#241a12; font-weight:650; margin-top:.5rem }
 .button:hover { background:#e88a40 }
 .small,footer { font-size:.85rem }
 .shot { display:block; width:100%; height:auto; border-radius:10px; box-shadow:0 14px 34px rgba(36,26,18,.18); margin:1rem auto 2rem }
@@ -25,16 +32,16 @@ h3 + p { margin-top:0 }
 li { margin-bottom:.6rem }
 dt { font-weight:bold; margin-top:1rem }
 dd { margin:0 }
-kbd { font:.85em Menlo,monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:.05em .4em; margin-right:.15em; background:white }
-pre { background:var(--ink); color:#f7ecdd; padding:1rem 1.15rem; border-radius:6px; font-size:.85rem; overflow-x:auto }
+kbd { font:.85em Menlo,monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:.05em .4em; margin-right:.15em; background:light-dark(white,#261d16) }
+pre { background:#241a12; color:#f7ecdd; border:1px solid var(--line); padding:1rem 1.15rem; border-radius:6px; font-size:.85rem; overflow-x:auto }
 code { font-family:Menlo,monospace; font-size:.9em; overflow-wrap:anywhere }
 pre code { overflow-wrap:normal }
 details { border-bottom:1px solid var(--line); padding:.8rem 0 }
 summary { font-weight:bold; cursor:pointer }
 footer { border-top:1px solid var(--line); border-bottom:0 }
 .skip { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
-.skip:focus { clip-path:none; width:auto; height:auto; background:white; padding:.5rem }
-:focus-visible { outline:3px solid #a85412; outline-offset:3px }
+.skip:focus { clip-path:none; width:auto; height:auto; background:var(--paper); padding:.5rem }
+:focus-visible { outline:3px solid light-dark(#a85412,#f0a060); outline-offset:3px }
 @media(max-width:740px) {
  .chapter { grid-template-columns:1fr; gap:1.8rem; padding:2.4rem 0 }
  header { gap:.5rem }
