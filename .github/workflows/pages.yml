@@ -19,7 +19,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - name: Share the README's images with the page
         run: cp assets/icon.png assets/demo.gif assets/dock.gif assets/preview.jpg docs/
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
   deploy:
