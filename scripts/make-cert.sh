@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run once per Mac: adds a local "Dockmission Dev" code-signing certificate to your login keychain,
-# so macOS can keep Dockmission's Accessibility permission across rebuilds. Not for giving the app to others.
+# so macOS can keep Dockmission's Accessibility permission across rebuilds. Releases need the original certificate, see README.
 # --dry-run makes the certificate and throws it away without touching the keychain.
 set -eu
 if security find-identity -p codesigning | grep -q '"Dockmission Dev"'; then
