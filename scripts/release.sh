@@ -19,4 +19,8 @@ ditto Dockmission.app "$stage/Dockmission.app"
 ln -s /Applications "$stage/Applications"
 hdiutil create -quiet -ov -volname Dockmission -srcfolder "$stage" -format UDZO "$dmg"
 hdiutil verify -quiet "$dmg"
-shasum -a 256 "$dmg"
+shasum -a 256 "$dmg" | tee "$dmg.sha256"
+# macOS ties users' permissions to the certificate that signed v0.2.0
+if ! codesign -d -r- Dockmission.app 2>&1 | grep -qi 0e804496e6f9d0d7fc8226f94199f4edcba07efb; then
+  echo "Do not publish this build: it is not signed with the release certificate, so users would have to grant the permissions again." >&2
+fi

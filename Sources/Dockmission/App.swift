@@ -17,6 +17,11 @@ final class GridPanel: NSPanel {
     }
 }
 
+/// True on an opened disk image, and for the read-only copy macOS runs a downloaded app from until it is moved.
+func onReadOnlyVolume(_ url: URL) -> Bool {
+    (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
+}
+
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var showItem: NSMenuItem!
@@ -62,6 +67,16 @@ final class GridPanel: NSPanel {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // before any permission prompt: a copy on the disk image is gone once that is ejected
+        if onReadOnlyVolume(Bundle.main.bundleURL) {
+            let alert = NSAlert()
+            alert.messageText = "Move Dockmission to Applications first"
+            alert.informativeText = "Quit, drag Dockmission onto Applications in Finder, then open it from there."
+            alert.addButton(withTitle: "Quit")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return NSApp.terminate(nil)
+        }
         let swipes = watchSwipes { [weak self] swipe in MainActor.assumeIsolated { self?.swiped(swipe) } }
         settingsModel = SettingsModel(swipeAvailable: swipes,
                                       register: { [weak self] in self?.hotKey.register($0) ?? false },

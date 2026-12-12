@@ -193,7 +193,7 @@ swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails
 
 - GitHub Actions runs `scripts/release.sh` on pull requests and on `main`, and keeps the disk image for 14 days. That build is signed ad hoc, so macOS asks for the permissions again after installing it.
 - The version is set in `scripts/build-app.sh`. The icon is `assets/AppIcon.icns`, redrawn with `swift scripts/make-icon.swift` (the README logo `assets/icon.png` is a 256 px export of it).
-- `scripts/make-cert.sh` adds a `Dockmission Dev` certificate to your login keychain so builds get a stable signature and macOS keeps your permissions. If macOS asks whether `codesign` may use the key, enter your Mac password and choose **Always Allow**. It is for local builds only, not for giving the app to others.
+- `scripts/make-cert.sh` adds a `Dockmission Dev` certificate to your login keychain so builds get a stable signature and macOS keeps your permissions. If macOS asks whether `codesign` may use the key, enter your Mac password and choose **Always Allow**. On another Mac it makes a different certificate, so use that one for local builds only: [releases](#distribution) need the original.
 - Opening at login starts the copy of the app you switched it on from.
 
 ### Logs
@@ -204,6 +204,14 @@ swift test          # tests only (run `. scripts/xcode-env.sh` first if it fails
 
 ```bash
 scripts/release.sh   # tests, then builds Dockmission-<version>.dmg for Apple silicon and Intel
+```
+
+Releases are signed with the maintainer's own `Dockmission Dev` certificate, and macOS ties the permissions to it. A release signed any other way makes everyone grant them again, and the script warns about that. Keep a backup of the certificate and its key.
+
+Then make a draft, fill in what's new, and publish it on GitHub:
+
+```bash
+gh release create v<version> Dockmission-<version>.dmg Dockmission-<version>.dmg.sha256 --draft --target main --title "Dockmission <version>" --notes-file .github/release-notes.md
 ```
 
 Tag each release with its version, such as `v0.2.0`: the update check ignores any other form. Publish it as a normal release: the check does not see drafts or pre-releases. Opening without the **Open Anyway** step needs a paid Apple Developer membership (Developer ID and notarization).
