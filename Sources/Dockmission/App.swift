@@ -161,7 +161,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         desktopChanged()
         // without it nothing works, so show where to allow it
         NotificationCenter.default.addObserver(self, selector: #selector(resetPreviews), name: WindowPrefs.changed, object: nil)
-        if !trusted || !UserDefaults.standard.bool(forKey: "setupComplete") { showSettings() }
+        if !trusted { showSettings() }
     }
 
     @objc private func resetPreviews() {
