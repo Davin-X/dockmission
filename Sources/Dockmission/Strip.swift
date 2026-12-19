@@ -141,6 +141,15 @@ func fit(_ frame: CGRect, into area: CGRect) -> CGRect {
 
 private func showing(_ entry: AppWindows) -> Bool { entry.windows.contains { $0.here && !$0.minimized } }
 
+/// The strip only runs the main screen: an app switch there must not hide an app that has windows on another screen,
+/// and a switch on another screen is not a stage change. Unreadable frames count as main, as before.
+private func onMain(_ window: Window) -> Bool {
+    guard let main = NSScreen.screens.first, let at = frame(of: window.element) else { return true }
+    return CGRect(origin: .zero, size: main.frame.size).contains(CGPoint(x: at.midX, y: at.midY))
+}
+
+private func shown(_ entry: AppWindows) -> [Window] { entry.windows.filter { $0.here && !$0.minimized } }
+
 @MainActor private func unpictured(_ entry: AppWindows) -> Bool {
     entry.windows.contains { $0.here && !$0.minimized && lastPreview(of: $0.id) == nil }
 }
@@ -535,7 +544,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         // a click on the desktop brings the Finder forward, and clearing the stage for that would leave it empty
         let desktop = front.bundleIdentifier == "com.apple.finder" && !asked
         // nor is an app with no window a stage
-        let arranging = !desktop && apps.contains { $0.id == pid && showing($0) }
+        let arranging = !desktop && apps.contains { $0.id == pid && shown($0).contains(where: onMain) }
         if arranging {
             let before = stage
             stage = nextStage(stage, front: pid, groups: groups)
@@ -584,7 +593,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
 
     /// Hides the apps off the stage; `before` is the stage they may be leaving.
     private func sendAway(_ apps: [AppWindows], before: Set<pid_t>, since began: Date) async {
-        let leaving = apps.filter { !stage.contains($0.id) && !$0.app.isHidden && showing($0) }
+        let leaving = apps.filter { !stage.contains($0.id) && !$0.app.isHidden && !shown($0).isEmpty && shown($0).allSatisfy(onMain) }
         if leaving.isEmpty { return }
         // a hidden app's windows cannot be captured, so those leaving the stage, or never pictured, are taken
         // now; waiting for new pictures of the others would only slow the switch
