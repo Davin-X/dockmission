@@ -106,7 +106,8 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 /// One app's windows, kept in their seats. Nil when it has nothing to show.
 /// Once the window `closed` is gone the empty seats close up, which moves later windows earlier.
 @MainActor func listWindows(of app: NSRunningApplication, records: Int = 0, closed: Int? = nil, patient: Bool = true) -> AppWindows? {
-    merge(read(app, records: records, patient: patient), closed: closed)
+    guard !WindowPrefs.excluded(app) else { return nil }
+    return merge(read(app, records: records, patient: patient), closed: closed)
 }
 
 /// The windows remembered for an app, to be checked for existence by the read.
@@ -118,8 +119,18 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 
 @MainActor private var lastMerged: [pid_t: TimeInterval] = [:]
 
+@MainActor func outsideDisplayRules(_ windows: [Window]) -> Bool {
+    let displays = WindowPrefs.excludedDisplays()
+    guard !displays.isEmpty else { return false }
+    return windows.contains { window in
+        guard window.here, let rect = frame(of: window.element) else { return false }
+        return WindowPrefs.excludes(rect, in: displays)
+    }
+}
+
 @MainActor func merge(_ reading: Reading, closed: Int? = nil) -> AppWindows? {
     let app = reading.app, records = reading.records, live = reading.live
+    guard !WindowPrefs.excluded(app), !outsideDisplayRules(reading.error == .success ? live : memory[app.processIdentifier]?.compactMap { $0 } ?? []) else { return nil }
     let pid = app.processIdentifier
     let name = app.localizedName ?? "?"
     // a failed read says nothing about the windows, and a slower one that began before one already merged would undo it
@@ -180,7 +191,7 @@ func readWindows(of app: NSRunningApplication, records: Int, patient: Bool, reme
 @MainActor private func runningApps() -> ([NSRunningApplication], [pid_t: Int]) {
     let records = windowRecords(CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? [])
     return (NSWorkspace.shared.runningApplications
-        .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }, records)
+        .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated && !WindowPrefs.excluded($0) }, records)
 }
 
 @MainActor private func combine(_ readings: [Reading]) -> [AppWindows?] {

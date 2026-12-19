@@ -130,6 +130,28 @@ Settings (the **Settings** button at the bottom right of the grid, <kbd>⌘</kbd
 
 <img src="assets/settings.png" alt="The Dockmission Settings window: the shortcut and swipe, the grid background, the new Stage Strip switch, Dock cards and permissions" width="420">
 
+### Previews, privacy and navigation
+
+Use **Refresh** to rescan the grid. Hover for a full title or hold the preview key for a larger view. If a preview is unavailable, restore the window on its desktop and refresh. Check **Settings → Permissions** for Screen Recording access. Some apps prevent capture.
+
+**Settings** includes the grid shortcut recorder, search and preview key choices, hover delays and exclusions. VoiceOver users can use the adjustable match count to move through search results and the actions on each card to read its title or select it for arrangement. Escape exits search, then backs out of open cards and the grid.
+
+**Private previews** clears cached images, uses a solid grid background and stops new captures. Icons and titles remain visible. Images are held in memory only. Clearing the cache while previews are enabled allows new pictures to be taken. Excluding a display excludes apps with a window centred there because Stage Strip hides whole apps.
+
+### Arrange windows
+
+**Drag a window card** from Stage Strip, a Dock preview or Mission Grid into a panel in the layout bar at the top of the screen. Release over the panel you want. The window moves immediately. Click a preview in the next empty panel to fill it. Click × to stop and keep the windows already placed.
+
+**Alternatively, pick specific windows** by ⌘-clicking window cards in Stage Strip (including expanded previews), Dock previews or Mission Grid. Mix sources in any order. To leave Mission Grid and keep picking, close the grid with its shortcut. Click a numbered layout in the floating bar to arrange the windows in selection order. Click an app icon in the bar to remove that window, or × to cancel. When Stage Strip is enabled, the selected apps become a group.
+
+**For automatic selection**, with no windows picked, choose **Arrange Windows** from Dockmission’s menu bar icon on the display you want to use. Split two windows left and right, put one above or below two others, or fill four corners. The frontmost eligible window takes the left half, the wide panel, or the top-left corner. Remaining windows follow front-to-back order.
+
+Minimized, full-screen and fixed-size windows are skipped. If too few windows qualify, choose windows from the previews in each remaining panel. Some apps enforce minimum sizes that can cause overlap.
+
+Menu layouts and numbered picks show a preview first. Choose **Apply** or **Cancel**. During a drag, the outlines show the layout and releasing the card applies it. **Undo Window Arrangement** restores the previous positions for the last arrangement, including a partially filled layout.
+
+**Workspaces → Save Current Workspace** stores visible resizable window positions by display, app and window order. Restore previews the matching open windows on connected displays. Check the titles before applying if windows have been reordered. A workspace stores its name and positions locally without screenshots or window titles. It does not launch closed apps.
+
 ## Stage strip
 
 Switch it on with **Stage Strip** in Settings or in the menu bar icon's menu. The app in front stays on screen; the others are hidden and wait as pictures in a strip on the left of the main screen, which comes out when the pointer is pushed against the left edge (or crosses it onto a monitor there), or two fingers swipe in from the trackpad's left edge. The app or group on screen has a card too, at the top with a green outline; drop another card on it to bring that app beside it. Click a card to switch. Rest the pointer on a card with two or more windows to see a preview of each beside it, and click one to go to that window (⇧-click to add its app). As the strip starts, apps already hidden are shown for a moment to take their pictures. To group apps, drop a card onto another card in the strip, and they wait there as one stack. Or drag a card out of the strip and drop it where you want that window, on any monitor, or ⇧-click it, to put the app on screen with the one in front. A group stays one when you switch away: it waits in the strip as a single stack with each app's icon, and picking it brings them all back. ⇧-clicking one of its apps onto another stage, or dropping its card onto another card, moves it there. Groups last until you switch the strip off or Dockmission quits. An app with several windows shows as a stack: click the edge of a card behind to bring that window forward (up to three; more are counted). Scroll the strip when the cards do not all fit. Drag the handle on the strip's right side to resize it. Tick **Keep Strip Visible** to have it stay; windows under it are then moved aside, and those on other monitors are left where they are. Switching it off again, or quitting Dockmission, shows the apps the strip hid (not ones you hid with ⌘H while it was on) and breaks up the groups; after a crash or force quit, apps can stay hidden.
@@ -146,7 +168,7 @@ While the strip is on, it also switches from the keyboard. <kbd>⌥</kbd><kbd>`<
 
 ## Good to know
 
-- macOS only lists windows on the current desktop, so Dockmission remembers the ones it has seen. An app with no window seen yet says "not seen yet"; clicking it opens the app.
+- macOS only lists windows on the current desktop, so Dockmission remembers the ones it has seen. “No windows” means no accessible windows were found. “App busy” means the app did not respond. Open a window and refresh the grid.
 - Seats are kept in memory only and start over when Dockmission restarts.
 - Dock cards work for a Dock at the bottom or the side, on any screen, and only for apps with a window Dockmission has seen.
 - The background is your desktop picture, as in Mission Control. Without Screen Recording it is a blur of what is behind the grid, which can include open windows. Settings also offers Blur and Solid.

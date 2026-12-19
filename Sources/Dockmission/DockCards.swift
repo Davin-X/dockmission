@@ -96,9 +96,9 @@ struct DockCards: View {
         let picked = model.cardCursor == seat
         let state = [window.minimized ? "minimised" : nil, window.here ? nil : "other desktop"]
             .compactMap { $0 }.joined(separator: ", ")
-        return Button { model.pick(window, of: entry.app) } label: {
+        return Button { model.click(window, of: entry.app) } label: {
             VStack(spacing: 4) {
-                Text(window.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                Text(window.title).font(.system(size: 11, weight: .medium)).lineLimit(2)
                     .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
                 Color.clear
                     .overlay {
@@ -118,13 +118,15 @@ struct DockCards: View {
             }
             .padding(5)
             .frame(width: dockCard.width, height: dockCard.height)
+            .overlay { SelectionMark(id: window.id) }
             .background(picked ? pickBlue : Color(white: 0.2), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.18)))
             .shadow(color: .black.opacity(0.4), radius: 5, y: 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(window.title)
+        .snapDrag(window, app: entry.app)
+        .help("\(window.title) · \(model.previewHelp(window))")
         .accessibilityLabel("\(entry.name): \(window.title)\(state.isEmpty ? "" : ", \(state)")")
         // the round buttons show only under the pointer, so VoiceOver gets the same actions from the card
         .accessibilityAction(named: "Close window") { close(window) }
@@ -172,7 +174,7 @@ struct PeekView: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(decorative: image, scale: 1).resizable().scaledToFit()
-            Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            Text(title).font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(Color(white: 0.11).opacity(0.96), in: RoundedRectangle(cornerRadius: 16))

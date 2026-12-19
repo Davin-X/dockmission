@@ -1,0 +1,133 @@
+import SwiftUI
+
+struct SavedPosition: Codable {
+    let bundle: String
+    let ordinal: Int
+    let display: String
+    let relative: CGRect
+
+    init(bundle: String, ordinal: Int, display: String, frame: CGRect, area: CGRect) {
+        self.bundle = bundle
+        self.ordinal = ordinal
+        self.display = display
+        relative = CGRect(x: (frame.minX - area.minX) / area.width, y: (frame.minY - area.minY) / area.height,
+                          width: frame.width / area.width, height: frame.height / area.height)
+    }
+
+    func resolve(in area: CGRect) -> CGRect {
+        let width = min(area.width, (relative.width * area.width).rounded())
+        let height = min(area.height, (relative.height * area.height).rounded())
+        return CGRect(x: min(area.maxX - width, area.minX + max(0, (relative.minX * area.width).rounded())),
+                      y: min(area.maxY - height, area.minY + max(0, (relative.minY * area.height).rounded())),
+                      width: width, height: height)
+    }
+}
+
+struct SavedWorkspace: Codable {
+    let name: String
+    let windows: [SavedPosition]
+
+    static var all: [SavedWorkspace] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "windowWorkspaces") else { return [] }
+            return (try? JSONDecoder().decode([SavedWorkspace].self, from: data)) ?? []
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "windowWorkspaces") }
+    }
+}
+
+@MainActor final class ArrangementHistory {
+    private struct Original {
+        let choice: PanelChoice
+        let rect: CGRect
+        let minimized: Bool
+        let hidden: Bool
+    }
+    private var originals: [Original] = []
+    private var restoreStage: (() -> Void)?
+    var canUndo: Bool { !originals.isEmpty }
+
+    func remember(_ choices: [PanelChoice], starting: Bool, stage: () -> () -> Void) -> Bool {
+        var saved = starting ? [] : originals
+        for choice in choices where !saved.contains(where: { $0.choice.id == choice.id }) {
+            guard let rect = frame(of: choice.window.element) else { return false }
+            let hidden = saved.first { $0.choice.app == choice.app }?.hidden ?? choice.app.isHidden
+            saved.append(Original(choice: choice, rect: rect,
+                                  minimized: attribute(choice.window.element, kAXMinimizedAttribute) as? Bool ?? false, hidden: hidden))
+        }
+        if starting || originals.isEmpty { restoreStage = stage() }
+        originals = saved
+        return true
+    }
+
+    func undo() {
+        var failed = false
+        for original in originals {
+            let window = original.choice.window
+            guard !original.choice.app.isTerminated, canTile(window) else { failed = true; continue }
+            if setFrame(original.rect, of: window) != .success { failed = true }
+            if original.minimized {
+                if minimiseWindow(window) != .success { failed = true }
+            }
+        }
+        for original in originals where original.hidden { original.choice.app.hide() }
+        restoreStage?()
+        restoreStage = nil
+        originals.removeAll()
+        if failed { NSSound.beep() }
+    }
+}
+
+/// Show actual destination rectangles without moving the underlying windows.
+@MainActor final class LayoutPreview {
+    static let shared = LayoutPreview()
+    private var overlays: [NSPanel] = []
+    private var controls: NSPanel?
+
+    func dismiss() {
+        for panel in overlays { panel.orderOut(nil) }
+        overlays.removeAll()
+        controls?.orderOut(nil)
+        controls = nil
+    }
+
+    func show(_ frames: [CGRect], choices: [PanelChoice], on screen: NSScreen, apply: (() -> Void)? = nil) {
+        dismiss()
+        guard let primary = NSScreen.screens.first else { return }
+        for (i, frame) in frames.enumerated() {
+            let rect = topLeft(frame, primaryHeight: primary.frame.height).insetBy(dx: 5, dy: 5)
+            let panel = DockPreviews.floating("Layout preview")
+            panel.ignoresMouseEvents = true
+            panel.hasShadow = false
+            let title = i < choices.count ? choices[i].window.title : "Choose a window"
+            let content = RoundedRectangle(cornerRadius: 16).fill(.blue.opacity(0.2))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.blue, lineWidth: 3))
+                .overlay {
+                    HStack {
+                        if i < choices.count { AppImage(app: choices[i].app, size: 28) }
+                        Text(title).lineLimit(2)
+                    }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding(12)
+                }.frame(width: rect.width, height: rect.height)
+            panel.setFrame(rect, display: true)
+            panel.contentView = NSHostingView(rootView: content)
+            panel.orderFrontRegardless()
+            overlays.append(panel)
+        }
+        guard let apply else { return }
+        let bar = DockPreviews.floating("Confirm layout")
+        bar.ignoresMouseEvents = false
+        bar.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 3)
+        let view = HStack(spacing: 16) {
+            Text("Layout preview").font(.headline)
+            Button("Cancel") { self.dismiss() }
+            Button("Apply") { self.dismiss(); apply() }.buttonStyle(.borderedProminent)
+        }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        let host = FirstClickView(rootView: AnyView(view))
+        let size = host.fittingSize
+        bar.setFrame(CGRect(x: screen.visibleFrame.midX - size.width / 2, y: screen.visibleFrame.maxY - size.height - 8,
+                            width: size.width, height: size.height), display: true)
+        bar.contentView = host
+        controls = bar
+        bar.orderFrontRegardless()
+    }
+}

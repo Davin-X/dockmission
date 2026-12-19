@@ -128,7 +128,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         }
         if let hovered, CFEqual(hovered, item), shown != nil { return }
         // the first wait lets a hidden Dock finish sliding in; the shorter one only stops icons passed over
-        let wait = shown == nil ? 0.25 : 0.12
+        let wait = shown == nil ? WindowPrefs.delay("dockDelay", 0.25) : min(0.12, WindowPrefs.delay("dockDelay", 0.25))
         pending = Task { [weak self] in
             var from = NSEvent.mouseLocation
             while true {
@@ -394,6 +394,7 @@ func mayBringForward(_ app: pid_t, showing: pid_t?, gridUp: Bool) -> Bool { !gri
         if shown != nil { log("dock: cards closed: \(reason)") }
         stopWatching()
         shown = nil
+        standing = nil
         hovered = nil
         expanded = false
         guard panel.isVisible else { return }
