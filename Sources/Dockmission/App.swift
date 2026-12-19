@@ -338,6 +338,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
             let alert = NSAlert()
             guard !positions.isEmpty else {
                 alert.messageText = "Open a resizable window to save a workspace."
+                NSApp.activate(ignoringOtherApps: true)
                 alert.runModal()
                 return
             }
@@ -349,6 +350,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
             alert.window.initialFirstResponder = name
             alert.addButton(withTitle: "Save")
             alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return }
@@ -377,6 +379,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
                 alert.informativeText = "Reconnect the saved display or reopen missing windows to restore the complete workspace."
                 if !choices.isEmpty { alert.addButton(withTitle: "Preview matches") }
                 alert.addButton(withTitle: "Cancel")
+                NSApp.activate(ignoringOtherApps: true)
                 guard alert.runModal() == .alertFirstButtonReturn, !choices.isEmpty else { return }
             }
             guard let screen = screens.first else { return }
