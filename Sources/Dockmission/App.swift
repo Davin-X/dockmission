@@ -345,7 +345,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
                 return
             }
             alert.messageText = "Save workspace"
-            alert.informativeText = "Saves positions for \(positions.count) windows. Restore matches open windows by app and order."
+            alert.informativeText = "Saves positions for \(positions.count) windows. Hidden and minimised windows are not saved. Restore matches open windows by app and order."
             let name = NSTextField(string: "Workspace \(SavedWorkspace.all.count + 1)")
             name.frame.size = CGSize(width: 280, height: 26)
             alert.accessoryView = name
