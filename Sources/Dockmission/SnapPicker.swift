@@ -184,7 +184,7 @@ private struct SnapBar: View {
                         .font(.headline)
                     Spacer()
                     Button { picker.cancel() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
-                        .buttonStyle(.plain).help("Stop arranging")
+                        .buttonStyle(.plain).help("Stop arranging").accessibilityLabel("Stop arranging")
                 }.padding(14)
                 Divider()
                 if let available = picker.available {

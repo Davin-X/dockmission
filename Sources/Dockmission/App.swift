@@ -161,7 +161,8 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         desktopChanged()
         // without it nothing works, so show where to allow it
         NotificationCenter.default.addObserver(self, selector: #selector(resetPreviews), name: WindowPrefs.changed, object: nil)
-        if !trusted { showSettings() }
+        // an upgrade is already set up; only a new install needs the guide
+        if trusted { UserDefaults.standard.set(true, forKey: "setupComplete") } else { showSettings() }
     }
 
     @objc private func resetPreviews() {
@@ -306,6 +307,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     }
 
     @objc private func deleteWorkspace(_ item: NSMenuItem) {
+        guard SavedWorkspace.all.indices.contains(item.tag) else { return }
         SavedWorkspace.all.remove(at: item.tag)
         rebuildWorkspaces()
     }
@@ -360,6 +362,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     }
 
     @objc private func loadWorkspace(_ item: NSMenuItem) {
+        guard SavedWorkspace.all.indices.contains(item.tag) else { return }
         let workspace = SavedWorkspace.all[item.tag]
         Task {
             let apps = await workspaceWindows()

@@ -30,7 +30,10 @@ struct SavedWorkspace: Codable {
     static var all: [SavedWorkspace] {
         get {
             guard let data = UserDefaults.standard.data(forKey: "windowWorkspaces") else { return [] }
-            return (try? JSONDecoder().decode([SavedWorkspace].self, from: data)) ?? []
+            if let saved = try? JSONDecoder().decode([SavedWorkspace].self, from: data) { return saved }
+            // an unreadable list is kept aside, because the next save would overwrite it
+            UserDefaults.standard.set(data, forKey: "windowWorkspaces.unreadable")
+            return []
         }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "windowWorkspaces") }
     }
@@ -61,20 +64,20 @@ struct SavedWorkspace: Codable {
     }
 
     func undo() {
-        var failed = false
+        var failed: [Original] = []
         for original in originals {
             let window = original.choice.window
-            guard !original.choice.app.isTerminated, canTile(window) else { failed = true; continue }
-            if setFrame(original.rect, of: window) != .success { failed = true }
-            if original.minimized {
-                if minimiseWindow(window) != .success { failed = true }
-            }
+            guard !original.choice.app.isTerminated, canTile(window) else { failed.append(original); continue }
+            var ok = setFrame(original.rect, of: window) == .success
+            if original.minimized { ok = minimiseWindow(window) == .success && ok }
+            if !ok { failed.append(original) }
         }
         for original in originals where original.hidden { original.choice.app.hide() }
         restoreStage?()
         restoreStage = nil
-        originals.removeAll()
-        if failed { NSSound.beep() }
+        // the windows that would not move stay listed, so Undo can be tried again
+        originals = failed
+        if !failed.isEmpty { NSSound.beep() }
     }
 }
 
