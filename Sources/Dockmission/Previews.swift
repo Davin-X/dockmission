@@ -38,7 +38,7 @@ func frame(of element: AXUIElement) -> CGRect? {
 
 /// The system's own number for a window, which tells windows apart that share a title and a place. This uses a private
 /// call, found at run time; nil if the system no longer has it, and the matching by place and title is used instead.
-private let windowNumber: ((AXUIElement) -> CGWindowID?)? = {
+let windowNumber: ((AXUIElement) -> CGWindowID?)? = {
     guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil } // RTLD_DEFAULT
     typealias Call = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
     let call = unsafeBitCast(symbol, to: Call.self)
@@ -50,7 +50,7 @@ private let windowNumber: ((AXUIElement) -> CGWindowID?)? = {
 
 /// Every window on the Mac, which is slow enough to ask for once when many apps are wanted.
 @MainActor func windowsToCapture() async -> SCShareableContent? {
-    guard CGPreflightScreenCaptureAccess() else { return nil }
+    guard !WindowPrefs.privacy, CGPreflightScreenCaptureAccess() else { return nil }
     do {
         return try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
     } catch {
@@ -74,6 +74,9 @@ func drewNothing(_ image: CGImage) -> Bool {
 /// Pictures of windows are as private as their titles: they stay in memory and are never saved or logged.
 @MainActor func capturePreviews(of windows: [Window], app: pid_t, longestSide: CGFloat = 400, from listed: SCShareableContent? = nil, deliver: @escaping @MainActor (Int, CGImage) -> Void) async {
     // a minimised window has nothing to draw, so it keeps the picture taken before
+    guard !WindowPrefs.privacy, !outsideDisplayRules(windows) else { return }
+    if let owner = NSRunningApplication(processIdentifier: app), WindowPrefs.excluded(owner) { return }
+    let generation = previewGeneration
     let wanted = windows.filter { !$0.minimized }
     guard !wanted.isEmpty else { return }
     var content = listed
@@ -116,7 +119,7 @@ func drewNothing(_ image: CGImage) -> Bool {
         }
         for await (id, image) in group {
             // a clear one counts as failed, so the picture taken before is kept
-            if let image, !drewNothing(image) { deliver(id, image) } else { failed += 1 }
+            if generation == previewGeneration, !WindowPrefs.privacy, let image, !drewNothing(image) { deliver(id, image) } else { failed += 1 }
         }
     }
     log("previews \(NSRunningApplication(processIdentifier: app)?.localizedName ?? "?"): \(wanted.count) windows, \(matched) matched, \(failed) failed")
@@ -131,6 +134,8 @@ func showsWallpaper(_ titles: [String]) -> Bool { !titles.isEmpty && !titles.con
 
 /// The desktop picture as it is on screen: reading its file failed on macOS 27, so the windows that draw it are captured.
 @MainActor func captureWallpaper(of id: CGDirectDisplayID) async -> CGImage? {
+    guard !WindowPrefs.privacy else { return nil }
+    let generation = previewGeneration
     guard CGPreflightScreenCaptureAccess() else { return lastWallpapers[id] }
     let content: SCShareableContent
     do {
@@ -154,6 +159,7 @@ func showsWallpaper(_ titles: [String]) -> Bool { !titles.isEmpty && !titles.con
     }
     let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
     log("wallpaper: \(layers.count) windows, captured \(image != nil)")
+    guard generation == previewGeneration, !WindowPrefs.privacy else { return nil }
     if let image { lastWallpapers[id] = image }
     return lastWallpapers[id]
 }

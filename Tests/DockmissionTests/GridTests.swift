@@ -275,3 +275,24 @@ import Testing
     try await Task.sleep(for: .seconds(0.4))
     #expect(model.open == 2)
 }
+
+@MainActor @Test func panelPicksFollowWindowOrderAcrossCards() {
+    let picker = PanelPicker()
+    func pick(_ id: Int, here: Bool = true) {
+        let window = Window(id: id, title: "Same title", minimized: false,
+                            element: AXUIElementCreateSystemWide(), here: here)
+        picker.updateSelection(window, app: .current)
+    }
+    pick(8, here: false)
+    #expect(picker.choices.isEmpty)
+    for id in [8, 2, 5, 3, 7] { pick(id) }
+    #expect(picker.choices.map(\.id) == [8, 2, 5, 3])
+    pick(2)
+    #expect(picker.choices.map(\.id) == [8, 5, 3])
+    #expect(PanelLayout.allCases.filter { $0.count == picker.choices.count } == [.top, .bottom])
+    pick(2)
+    #expect(picker.choices.map(\.id) == [8, 5, 3, 2])
+    for layout in PanelLayout.allCases {
+        #expect(layout.frames(in: CGRect(x: 0, y: 0, width: 800, height: 600)).count == layout.count)
+    }
+}

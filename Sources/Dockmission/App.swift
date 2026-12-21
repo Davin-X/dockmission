@@ -39,6 +39,9 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         guard let self, !gridUp else { return }
         strip.switchWindows()
     }
+    private let history = ArrangementHistory()
+    private var undoItem: NSMenuItem!
+    private let workspaces = NSMenu()
     private var stageItem: NSMenuItem!
     private var keptItem: NSMenuItem!
     private lazy var settings = SettingsWindow(model: settingsModel)
@@ -89,6 +92,20 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         let menu = NSMenu()
         showItem = add("", #selector(show), to: menu)
         nameShowItem()
+        SnapPicker.shared.area = { [weak self] screen in self?.panelArea(screen) ?? screen.visibleFrame }
+        SnapPicker.shared.apply = { [weak self] target, choices, screen in
+            self?.place(target, choices: choices, screen: screen, starting: SnapPicker.shared.picked.isEmpty) ?? false
+        }
+        PanelPicker.shared.apply = { [weak self] layout in self?.arrange(layout) }
+        let arrange = menu.addItem(withTitle: "Arrange Windows", action: nil, keyEquivalent: "")
+        let layouts = NSMenu()
+        for layout in PanelLayout.allCases {
+            add(layout.rawValue, #selector(arrangeWindows(_:)), to: layouts).representedObject = layout
+        }
+        arrange.submenu = layouts
+        undoItem = add("Undo Window Arrangement", #selector(undoArrangement), to: menu)
+        menu.addItem(withTitle: "Workspaces", action: nil, keyEquivalent: "").submenu = workspaces
+        rebuildWorkspaces()
         stageItem = add("Stage Strip", #selector(toggleStrip), to: menu)
         keptItem = add("Keep Strip Visible", #selector(toggleKept), to: menu)
         menu.delegate = self
@@ -114,9 +131,9 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         // asks macOS to show its own permission prompt; only the user can grant it
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         // for the pictures on the cards; macOS prompts only the first time, and cards work without it
-        let pictures = CGRequestScreenCaptureAccess()
+        let pictures = !WindowPrefs.privacy && CGRequestScreenCaptureAccess()
         // macOS lists an app under Screen Recording only after it tries a capture
-        if !pictures { Task { _ = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) } }
+        if !pictures && !WindowPrefs.privacy { Task { _ = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) } }
         watchStalls(stalled: {
             log("stall: not responding, saving Dockmission-stall.txt")
             saveSample()
@@ -143,7 +160,21 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         }
         desktopChanged()
         // without it nothing works, so show where to allow it
-        if !trusted { showSettings() }
+        NotificationCenter.default.addObserver(self, selector: #selector(resetPreviews), name: WindowPrefs.changed, object: nil)
+        // an upgrade is already set up; only a new install needs the guide
+        if trusted { UserDefaults.standard.set(true, forKey: "setupComplete") } else { showSettings() }
+    }
+
+    @objc private func resetPreviews() {
+        putGridAway()
+        panel.contentView = nil
+        panel.onKey = nil
+        dock.hide("preview settings changed", atOnce: true)
+        PanelPicker.shared.clear()
+        SnapPicker.shared.cancel()
+        LayoutPreview.shared.dismiss()
+        strip.refreshPictures()
+        pictured.removeAll()
     }
 
     @discardableResult
@@ -184,6 +215,183 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         if Prefs.stage { strip.switchedOff() }
     }
 
+    @objc private func arrangeWindows(_ sender: NSMenuItem) {
+        guard let layout = sender.representedObject as? PanelLayout else { return }
+        arrange(layout)
+    }
+
+    private func arrange(_ layout: PanelLayout) {
+        guard let primary = NSScreen.screens.first else { return }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? primary
+        guard !WindowPrefs.excludes(panelArea(screen), in: WindowPrefs.excludedDisplays()) else { NSSound.beep(); return }
+        let picker = PanelPicker.shared
+        guard picker.choices.isEmpty || picker.choices.count == layout.count else {
+            picker.message = "Pick exactly \(layout.count) windows"
+            return
+        }
+        let target = SnapTarget(layout: layout, index: 0)
+        if picker.choices.isEmpty {
+            Task {
+                let visible = await layout.frontWindows(in: panelArea(screen), display: topLeft(screen.frame, primaryHeight: primary.frame.height))
+                LayoutPreview.shared.show(target.orderedFrames(in: panelArea(screen)), choices: visible, on: screen) {
+                    SnapPicker.shared.start(target, on: screen, with: visible)
+                }
+            }
+        } else {
+            let choices = picker.choices
+            LayoutPreview.shared.show(target.orderedFrames(in: panelArea(screen)), choices: choices, on: screen) {
+                if self.place(target, choices: choices, screen: screen) { picker.clear() }
+                else { picker.message = "Check that windows can resize" }
+            }
+        }
+    }
+
+    private func panelArea(_ screen: NSScreen) -> CGRect {
+        guard let primary = NSScreen.screens.first else { return screen.visibleFrame }
+        var area = topLeft(screen.visibleFrame, primaryHeight: primary.frame.height)
+        if screen == primary { area = area.divided(atDistance: strip.reservedWidth, from: .minXEdge).remainder }
+        return area
+    }
+
+    private func place(_ target: SnapTarget, choices: [PanelChoice], screen: NSScreen, starting: Bool = true) -> Bool {
+        place(choices, frames: target.orderedFrames(in: panelArea(screen)), starting: starting)
+    }
+
+    private func place(_ choices: [PanelChoice], frames: [CGRect], starting: Bool) -> Bool {
+        guard let first = choices.first else { return false }
+        let excluded = WindowPrefs.excludedDisplays()
+        guard !frames.contains(where: { WindowPrefs.excludes($0, in: excluded) }) else { return false }
+        guard choices.allSatisfy({ !$0.app.isTerminated && canTile($0.window) }) else {
+            NSSound.beep()
+            return false
+        }
+        guard history.remember(choices, starting: starting, stage: { strip.makeStageUndo() }) else { return false }
+        putGridAway()
+        dock.hide("arrange windows", atOnce: true)
+        strip.stageTogether(Set(choices.map { $0.app.processIdentifier }), front: first.app)
+        var failed = false
+        for (choice, target) in zip(choices, frames).reversed() {
+            if choice.app.isHidden { choice.app.unhide() }
+            let element = choice.window.element
+            if attribute(element, kAXMinimizedAttribute) as? Bool == true {
+                AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            }
+            let result = setFrame(target, of: choice.window)
+            log("arrange: window \(choice.id), target \(target), actual \(frame(of: element) ?? .zero), code \(result.rawValue)")
+            if result != .success { failed = true }
+            AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        }
+        switchTo(first.window, of: first.app)
+        return !failed
+    }
+
+    @objc private func undoArrangement() {
+        LayoutPreview.shared.dismiss()
+        SnapPicker.shared.cancel()
+        history.undo()
+    }
+
+    private func rebuildWorkspaces() {
+        workspaces.removeAllItems()
+        add("Save Current Workspace…", #selector(saveWorkspace), to: workspaces)
+        let remove = NSMenu()
+        let saved = SavedWorkspace.all
+        guard !saved.isEmpty else { return }
+        workspaces.addItem(.separator())
+        for (index, workspace) in saved.enumerated() {
+            add(workspace.name, #selector(loadWorkspace(_:)), to: workspaces).tag = index
+            add(workspace.name, #selector(deleteWorkspace(_:)), to: remove).tag = index
+        }
+        workspaces.addItem(.separator())
+        workspaces.addItem(withTitle: "Delete Workspace", action: nil, keyEquivalent: "").submenu = remove
+    }
+
+    @objc private func deleteWorkspace(_ item: NSMenuItem) {
+        guard SavedWorkspace.all.indices.contains(item.tag) else { return }
+        SavedWorkspace.all.remove(at: item.tag)
+        rebuildWorkspaces()
+    }
+
+    private func workspaceWindows() async -> [String: [PanelChoice]] {
+        let apps = await listWindowsInBackground()
+        var windows: [String: [PanelChoice]] = [:]
+        for case let entry? in apps where !entry.unread {
+            guard let bundle = entry.app.bundleIdentifier else { continue }
+            for window in entry.windows where window.here {
+                windows[bundle, default: []].append(PanelChoice(window: window, app: entry.app))
+            }
+        }
+        return windows
+    }
+
+    @objc private func saveWorkspace() {
+        Task {
+            let apps = await workspaceWindows()
+            var positions: [SavedPosition] = []
+            for (bundle, choices) in apps {
+                for (index, choice) in choices.enumerated() where !choice.app.isHidden && !choice.window.minimized {
+                    guard canTile(choice.window), let rect = frame(of: choice.window.element),
+                          let screen = NSScreen.screens.first(where: { panelArea($0).intersects(rect) &&
+                              topLeft($0.frame, primaryHeight: NSScreen.screens[0].frame.height).contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { continue }
+                    positions.append(SavedPosition(bundle: bundle, ordinal: index, display: screen.workspaceID,
+                                                   frame: rect, area: panelArea(screen)))
+                }
+            }
+            let alert = NSAlert()
+            guard !positions.isEmpty else {
+                alert.messageText = "Open a resizable window to save a workspace."
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+                return
+            }
+            alert.messageText = "Save workspace"
+            alert.informativeText = "Saves positions for \(positions.count) windows. Hidden and minimised windows are not saved. Restore matches open windows by app and order."
+            let name = NSTextField(string: "Workspace \(SavedWorkspace.all.count + 1)")
+            name.frame.size = CGSize(width: 280, height: 26)
+            alert.accessoryView = name
+            alert.window.initialFirstResponder = name
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return }
+            SavedWorkspace.all.append(SavedWorkspace(name: title, windows: positions))
+            rebuildWorkspaces()
+        }
+    }
+
+    @objc private func loadWorkspace(_ item: NSMenuItem) {
+        guard SavedWorkspace.all.indices.contains(item.tag) else { return }
+        let workspace = SavedWorkspace.all[item.tag]
+        Task {
+            let apps = await workspaceWindows()
+            let screens = NSScreen.screens.filter { !WindowPrefs.excludes(panelArea($0), in: WindowPrefs.excludedDisplays()) }
+            var choices: [PanelChoice] = []
+            var frames: [CGRect] = []
+            for position in workspace.windows {
+                guard let windows = apps[position.bundle], windows.indices.contains(position.ordinal),
+                      let screen = screens.first(where: { $0.workspaceID == position.display }),
+                      canTile(windows[position.ordinal].window) else { continue }
+                choices.append(windows[position.ordinal])
+                frames.append(position.resolve(in: panelArea(screen)))
+            }
+            if choices.count < workspace.windows.count {
+                let alert = NSAlert()
+                alert.messageText = "Matched \(choices.count) of \(workspace.windows.count) windows"
+                alert.informativeText = "Reconnect the saved display or reopen missing windows to restore the complete workspace."
+                if !choices.isEmpty { alert.addButton(withTitle: "Preview matches") }
+                alert.addButton(withTitle: "Cancel")
+                NSApp.activate(ignoringOtherApps: true)
+                guard alert.runModal() == .alertFirstButtonReturn, !choices.isEmpty else { return }
+            }
+            guard let screen = screens.first else { return }
+            LayoutPreview.shared.show(frames, choices: choices, on: screen) {
+                _ = self.place(choices, frames: frames, starting: true)
+            }
+        }
+    }
+
     @objc private func toggleStrip() { setStrip(!Prefs.stage) }
 
     private func setStrip(_ on: Bool) {
@@ -214,6 +422,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
 
     /// Looked at as the menu opens, so the switch in Settings needs no telling.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        undoItem.isEnabled = history.canUndo
         stageItem.state = Prefs.stage ? .on : .off
         keptItem.state = Prefs.stripKept ? .on : .off
         keptItem.isEnabled = Prefs.stage

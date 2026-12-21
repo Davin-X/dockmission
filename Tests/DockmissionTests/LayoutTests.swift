@@ -178,3 +178,44 @@ import Testing
     #expect(!isNearingCards(from: icon, to: CGPoint(x: 950, y: 40), panel: place.panel, labelled: true))
     #expect(!isNearingCards(from: nextTop, to: nextTop, panel: place.panel, labelled: true))
 }
+
+@Test func panelsDivideOddSizedDisplaysFromTheTopLeft() {
+    let area = CGRect(x: -901, y: 25, width: 901, height: 601)
+    let upper = CGRect(x: -901, y: 25, width: 901, height: 300)
+    let lower = CGRect(x: -901, y: 325, width: 901, height: 301)
+    #expect(PanelLayout.halves.frames(in: area) == [
+        CGRect(x: -901, y: 25, width: 450, height: 601),
+        CGRect(x: -451, y: 25, width: 451, height: 601)
+    ])
+    let above = PanelLayout.halves.frames(in: upper)
+    let below = PanelLayout.halves.frames(in: lower)
+    #expect(PanelLayout.top.frames(in: area) == [upper] + below)
+    #expect(PanelLayout.bottom.frames(in: area) == [lower] + above)
+    #expect(PanelLayout.quarters.frames(in: area) == above + below)
+}
+
+@Test func dropTargetsCoverEveryPanelAndFillRemainingSlotsInOrder() {
+    for layout in PanelLayout.allCases {
+        let cells = SnapTarget.cells(layout)
+        for (index, rect) in cells.enumerated() {
+            let target = SnapTarget(layout: layout, index: index)
+            #expect(SnapTarget.hit(CGPoint(x: rect.midX, y: rect.midY)) == target)
+            #expect(target.order.first == index)
+            #expect(target.order.sorted() == Array(cells.indices))
+            #expect(Array(target.order.dropFirst()) == cells.indices.filter { $0 != index })
+        }
+    }
+    #expect(SnapTarget.hit(CGPoint(x: 65, y: 12)) == nil)
+    #expect(SnapTarget.hit(CGPoint(x: 134, y: 50)) == nil)
+    #expect(SnapTarget.hit(CGPoint(x: 370, y: 200)) == nil)
+}
+
+@Test func partialLayoutsKeepTheDroppedWindowInItsChosenPanel() {
+    let area = CGRect(x: 188, y: 31, width: 1200, height: 800)
+    let target = SnapTarget(layout: .bottom, index: 2)
+    let frames = target.orderedFrames(in: area)
+    #expect(frames[0] == CGRect(x: 788, y: 31, width: 600, height: 400))
+    #expect(frames[1] == CGRect(x: 188, y: 431, width: 1200, height: 400))
+    #expect(frames[2] == CGRect(x: 188, y: 31, width: 600, height: 400))
+    #expect(topLeft(frames[1], primaryHeight: 900) == CGRect(x: 188, y: 69, width: 1200, height: 400))
+}

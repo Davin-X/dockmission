@@ -150,6 +150,9 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if !UserDefaults.standard.bool(forKey: "setupComplete") {
+                SetupGuide(model: model)
+            }
             Section("Open the grid") {
                 LabeledContent("Keyboard shortcut") {
                     Button(model.recording ? "Press the keys…" : model.shortcut.title) {
@@ -200,7 +203,10 @@ struct SettingsView: View {
                            why: "Needed to list and switch windows.")
                 permission("Screen Recording", granted: model.screenRecording, pane: "ScreenCapture",
                            why: "Optional, for window pictures. Quit and reopen Dockmission after allowing it.")
+                Button("Recheck permissions") { model.refresh() }
+                caption("For missing previews, restore the window on this desktop and refresh the grid. Some apps block capture. After granting access, quit and reopen Dockmission.")
             }
+            WindowPreferences()
             Section("General") {
                 Toggle("Open Dockmission at login",
                        isOn: Binding(get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },

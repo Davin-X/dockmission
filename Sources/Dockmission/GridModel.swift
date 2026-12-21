@@ -3,6 +3,12 @@ import ScreenCaptureKit
 import SwiftUI
 
 /// Pictures from earlier showings, so cards are not blank while new ones are taken and minimised windows keep theirs.
+@MainActor private(set) var previewGeneration = 0
+@MainActor func clearPreviewCache() {
+    previewGeneration += 1
+    lastPreviews.removeAll()
+    lastWallpapers.removeAll()
+}
 @MainActor private var lastPreviews: [Int: CGImage] = [:]
 
 /// Only pictures of windows still listed are worth their memory.
@@ -74,9 +80,56 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         previews = lastPreviews
     }
 
+    private(set) var refreshing = false
+
+    func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            let updated = await listWindowsInBackground()
+            cancelTyped()
+            show(nil, because: "refresh")
+            apps = updated
+            appCursor = nil
+            previews = stillListed(previews, in: apps)
+            if searching { search(query) }
+            loadAllPreviews()
+            refreshing = false
+            AccessibilityNotification.Announcement("Window list refreshed").post()
+        }
+    }
+
+    var focusTitle: String? {
+        guard let entry = openApp, let seat = cardCursor, entry.seats.indices.contains(seat),
+              let window = entry.seats[seat] else { return nil }
+        return "\(entry.name) — \(window.title)"
+    }
+
+    private(set) var missingPictures: Set<Int> = []
+
+    func previewHelp(_ window: Window) -> String {
+        if WindowPrefs.privacy { return "Private previews are on. Turn them off in Settings to see pictures." }
+        if window.minimized { return "Restore this window and refresh the grid to take a new picture." }
+        if !window.here { return "Visit this window’s desktop, then refresh the grid." }
+        if missingPictures.contains(window.id) {
+            return CGPreflightScreenCaptureAccess()
+                ? "Bring the window forward and click Refresh. Some apps block capture."
+                : "Allow Screen Recording in Settings, then quit and reopen Dockmission."
+        }
+        return "Drag into a layout or ⌘-click to arrange"
+    }
+
+    private func noteMissing(_ entry: AppWindows) {
+        for window in entry.windows {
+            if previews[window.id] == nil { missingPictures.insert(window.id) }
+            else { missingPictures.remove(window.id) }
+        }
+    }
+
     func loadPreviews(of entry: AppWindows) {
         Task { [weak self] in
             await rememberPreviews(of: entry) { self?.previews[$0] = $1 }
+            self?.noteMissing(entry)
         }
     }
 
@@ -90,6 +143,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
                 // stop once the next opening has replaced this one; until then the pictures are still worth taking
                 guard self != nil else { return }
                 await rememberPreviews(of: entry, from: listed) { self?.previews[$0] = $1 }
+                self?.noteMissing(entry)
             }
         }
     }
@@ -131,7 +185,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         stay()
         if open == slot { return }
         // opening is at once; switching waits a moment, so crossing an icon on the way to a card does not switch
-        later(open == nil ? 0 : 0.12) { [weak self] in
+        later(open == nil ? 0 : WindowPrefs.delay("gridDelay", 0.12)) { [weak self] in
             // an app with no cards must not close the open ones: its icon can lie under or beside them
             guard let self, apps[slot]?.seats.isEmpty == false else { return }
             show(slot, because: "another app hovered")
@@ -187,8 +241,16 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
     /// A click on the icon: one live window leaves nothing to choose, so go straight to it. Keys keep `choose`.
     func click(app slot: Int) {
         if let entry = apps[slot], entry.windows.count == 1, let only = entry.windows.first, only.here, !only.minimized {
-            pick(only, of: entry.app)
+            click(only, of: entry.app)
         } else { choose(app: slot) }
+    }
+
+    func click(_ window: Window, of app: NSRunningApplication) {
+        if NSEvent.modifierFlags.contains(.command) {
+            PanelPicker.shared.toggle(window, app: app)
+        } else {
+            pick(window, of: app)
+        }
     }
 
     func pick(_ window: Window, of app: NSRunningApplication) {
@@ -311,9 +373,10 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         case 126: if searching { nextHit(-1) } else { move(.up) }
         default:
             if searching { return edit(code, text) }
-            if code == 49 {
+            if code == WindowPrefs.preview {
                 if !isRepeat { startLooking() }
-            } else if text == "/" {
+            } else if text == WindowPrefs.search {
+                cancelTyped()
                 show(nil, because: "search started")
                 searching = true
             } else if let slot = letterPlace(text) {
@@ -331,7 +394,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
 
     /// Letting go of Space.
     func keyUp(_ code: UInt16) {
-        if code == 49 {
+        if code == WindowPrefs.preview {
             looking = nil
             largePreview = nil
         }
@@ -367,7 +430,7 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         showHit()
     }
 
-    private func nextHit(_ by: Int) {
+    func nextHit(_ by: Int) {
         let count = found.count
         if count > 0 { hit = (hit + by + count) % count }
         showHit()
@@ -455,17 +518,17 @@ func stillListed<Picture>(_ pictures: [Int: Picture], in apps: [AppWindows?]) ->
         if searching {
             if query.isEmpty { return "Search: type part of an app name or window title. Esc leaves search." }
             let count = found.count
-            return count == 0 ? "“\(query)”: no windows match. Esc clears."
-                : "“\(query)”: match \(hit + 1) of \(count). Return opens it, up and down arrows change match, Esc clears."
+            return count == 0 ? "“\(query)”: no windows match. Esc exits search."
+                : "“\(query)”: match \(hit + 1) of \(count). Return opens it, up and down arrows change match, Esc exits search."
         }
         if let entry = openApp, !typed.isEmpty {
             let exact = cardCursor.map { ", or press Return for window \($0 + 1)" } ?? ""
             return "\(entry.name): \(typed)… type the next digit\(exact)."
         }
         if let entry = openApp, pinned {
-            return "\(entry.name): press a window number, Tab for the next app, hold Space for a large preview, or Esc to go back."
+            return "\(entry.name): press a window number, Tab for the next app, hold \(WindowPrefs.previewName) for a large preview, or Esc to go back."
         }
-        return "Letters pick an app in grid order (A is the first). Tab steps through apps, / searches, Space previews a card, arrows and Return work, Esc closes."
+        return "Letters pick an app in grid order (A is the first). Tab steps through apps, \(WindowPrefs.search) searches, \(WindowPrefs.previewName) previews a card, arrows and Return work, Esc closes."
     }
 
     /// True for a card that a search or half-typed number has ruled out.

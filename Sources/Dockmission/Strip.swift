@@ -250,6 +250,7 @@ private struct StripView: View {
                 let back = CGFloat(depth) * stackStep, ahead = CGFloat(shown.count - 1 - depth) * stackStep
                 Button { pick(window.app, window.id, NSEvent.modifierFlags.contains(.shift)) } label: {
                     card(tile, window, front: depth == 0)
+                        .overlay { SelectionMark(id: window.id) }
                         .contentShape(Rectangle())
                         .padding(EdgeInsets(top: ahead, leading: back, bottom: back, trailing: ahead))
                 }
@@ -260,7 +261,7 @@ private struct StripView: View {
                     .onEnded { drag in
                         carry(window.app, window.id, true, tiles.first { frames[$0.id]?.contains(drag.location) == true }?.id)
                     })
-                .help(depth == 0 ? "\(window.name): click to switch, drag out or ⇧-click to add\(tile.id.contains(where: stage.contains) ? "" : ", drag onto a card to group")" : "\(window.name): bring this window forward")
+                .help(depth == 0 ? "\(window.name): click to switch, drag out or ⇧-click to add, ⌘-click to arrange\(tile.id.contains(where: stage.contains) ? "" : ", drag onto a card to group")" : "\(window.name): bring this window forward")
                 .accessibilityLabel(depth > 0 ? "Switch to \(window.name), window \(depth + 1) in the stack"
                                     : "Switch to \(window.name)\(tile.id.contains(where: stage.contains) ? ", on screen" : "")\(tile.id.count > 1 ? ", in a group of \(tile.id.count)" : ""), windows: \(tile.windows.count)")
             }
@@ -330,8 +331,9 @@ private struct StripView: View {
 }
 
 private struct PreviewCard: Identifiable {
-    let id: Int
-    let title: String
+    let window: Window
+    var id: Int { window.id }
+    var title: String { window.title }
     let app: NSRunningApplication
     let picture: CGImage?
 }
@@ -350,9 +352,10 @@ private struct PreviewsView: View {
             ScrollView(showsIndicators: false) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(previewCard.width), spacing: 12), count: columns), spacing: 12) {
                     ForEach(cards) { shown in
-                        Button { pick(shown.app.processIdentifier, shown.id, NSEvent.modifierFlags.contains(.shift)) } label: { card(shown) }
+                        Button { pick(shown.app.processIdentifier, shown.id, NSEvent.modifierFlags.contains(.shift)) } label: { card(shown).overlay { SelectionMark(id: shown.id) } }
                             .buttonStyle(.plain)
-                            .help("Click to switch, ⇧-click to add")
+                            .snapDrag(shown.window, app: shown.app)
+                            .help("Drag into a layout, click to switch, ⇧-click to add, ⌘-click to arrange")
                             .accessibilityLabel(shown.title)
                             .accessibilityAddTraits(shown.id == chosen ? .isSelected : [])
                     }
@@ -444,6 +447,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
     private var held: Task<Void, Never>?
     /// There is something for the panel to show.
     private var filled = false
+    var reservedWidth: CGFloat { Prefs.stage && Prefs.stripKept && filled ? width : 0 }
     private var listed: [AppWindows] = []
     private var width = clampedStripWidth(UserDefaults.standard.object(forKey: Prefs.stripWidthKey) as? Double ?? 156)
     private var host: FirstClickView?
@@ -456,6 +460,23 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         panel.collectionBehavior = [.canJoinAllSpaces]
         return panel
     }()
+
+    func refreshPictures() {
+        cancelSwitch()
+        host = nil
+        panel.contentView = nil
+        stopHovering()
+        stopPreviews()
+        guard Prefs.stage else { return }
+        working?.cancel()
+        let excluded = listed.filter { WindowPrefs.excluded($0.app) || outsideDisplayRules($0.windows) }
+        for entry in excluded {
+            if hidByStrip.remove(entry.id) != nil { entry.app.unhide() }
+            stage.remove(entry.id)
+        }
+        listed.removeAll { entry in excluded.contains { $0.id == entry.id } }
+        render()
+    }
 
     func switchedOff() {
         cancelSwitch()
@@ -573,7 +594,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
             used = [pid] + used.filter { $0 != pid }
             // once, as the strip starts: an app already hidden cannot be pictured, so it is shown for a moment and
             // leaves with the others below
-            if unseen && CGPreflightScreenCaptureAccess() {
+            if unseen && !WindowPrefs.privacy && CGPreflightScreenCaptureAccess() {
                 let found = apps.filter { !stage.contains($0.id) && $0.app.isHidden && hides(windows: shown($0).map(onMain)) && unpictured($0) }
                 if !found.isEmpty {
                     found.forEach { $0.app.unhide() }
@@ -682,7 +703,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
                    place: mark.unit.windows.count > 1 ? "\(mark.window + 1) of \(mark.unit.windows.count)" : nil)
         }
         let view = AnyView(StripView(tiles: tiles, stage: stage, width: width, chosen: chosen,
-                                     pick: { [weak self] pid, window, add in self?.pick(pid, window: window, add: add) },
+                                     pick: { [weak self] pid, window, add in self?.clickCard(pid, window: window, add: add) },
                                      hover: { [weak self] apps, inside in self?.hover(apps, inside) },
                                      carry: { [weak self] pid, window, done, onto in self?.carried(pid, window: window, done: done, onto: onto) },
                                      resize: { [weak self] done in self?.dragged(done: done) },
@@ -834,7 +855,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         if previewing != nil { return drawPreviews() }
         guard let choice = previewed()?.choice, choice.windows.count > 1 else { return }
         // longer for the pointer, which passes over cards on its way elsewhere
-        let wait = switching == nil ? 300 : 150
+        let wait = switching == nil ? Int(WindowPrefs.delay("stripDelay", 0.3) * 1000) : 150
         previewing = Task {
             // a quick tap, or a highlight on its way past, is gone before this
             try? await Task.sleep(for: .milliseconds(wait))
@@ -858,7 +879,7 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         let cards = shown.choice.windows.compactMap { place -> PreviewCard? in
             guard let entry = listed.first(where: { $0.id == place.pid }),
                   let window = entry.windows.first(where: { $0.id == place.id }) else { return nil }
-            return PreviewCard(id: window.id, title: window.title, app: entry.app, picture: lastPreview(of: window.id))
+            return PreviewCard(window: window, app: entry.app, picture: lastPreview(of: window.id))
         }
         let room = besideStrip(panel.frame, area: area)
         let layout = previewLayout(cards.count, area: room.size)
@@ -943,7 +964,45 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         stopPreviews()
     }
 
+    func makeStageUndo() -> () -> Void {
+        let previous = stage, saved = groups, hidden = hidByStrip
+        let front = NSWorkspace.shared.frontmostApplication
+        return { [weak self] in
+            guard let self, Prefs.stage else { return }
+            self.working?.cancel()
+            self.groups = saved
+            self.stage = previous
+            for app in NSWorkspace.shared.runningApplications where self.hidByStrip.subtracting(hidden).contains(app.processIdentifier) {
+                app.unhide()
+            }
+            self.hidByStrip = hidden
+            let active = self.listed.first { previous.contains($0.id) }?.app ?? front
+            active?.activate()
+            self.activated(active)
+        }
+    }
+
+    func stageTogether(_ apps: Set<pid_t>, front: NSRunningApplication) {
+        guard Prefs.stage else { return }
+        stage = apps
+        groups = regrouped(groups, stage: stage)
+        picked = front.processIdentifier
+        activated(front)
+    }
+
+    private func clickCard(_ pid: pid_t, window: Int, add: Bool) {
+        guard NSEvent.modifierFlags.contains(.command) else { return pick(pid, window: window, add: add) }
+        selectCard(pid, window: window)
+    }
+
+    private func selectCard(_ pid: pid_t, window id: Int) {
+        guard let entry = listed.first(where: { $0.id == pid }),
+              let window = entry.windows.first(where: { $0.id == id }) else { return }
+        PanelPicker.shared.toggle(window, app: entry.app)
+    }
+
     private func pickPreview(_ pid: pid_t, window: Int, add: Bool) {
+        if NSEvent.modifierFlags.contains(.command) { return selectCard(pid, window: window) }
         // after the click is done: stopping the previews frees the view that took it
         DispatchQueue.main.async { [weak self] in
             self?.cancelSwitch()
@@ -1027,6 +1086,15 @@ private typealias Choice = (apps: [pid_t], windows: [(pid: pid_t, id: Int)])
         // nor may previews cover where the card is to be dropped
         stopHovering()
         let point = NSEvent.mouseLocation
+        if let entry = listed.first(where: { $0.id == pid }),
+           let window = entry.windows.first(where: { $0.id == id }) {
+            if !done {
+                SnapPicker.shared.begin(window, app: entry.app, strip: true)
+            } else if SnapPicker.shared.finish(PanelChoice(window: window, app: entry.app)) {
+                ghost.orderOut(nil)
+                return
+            }
+        }
         if !done {
             if !ghost.isVisible, let icon = listed.first(where: { $0.id == pid })?.app.icon {
                 ghost.contentView = NSImageView(image: icon)

@@ -32,7 +32,7 @@ struct GridView: View {
             let screen = proxy.size
             let iconSize = max(48, min(max(66, (screen.height - 200) / 4 - 40), screen.width * 0.13, 128))
             ZStack {
-                switch background {
+                switch WindowPrefs.privacy ? Background.solid : background {
                 case .wallpaper:
                     // the blur stays underneath for when there is no picture, as without Screen Recording
                     Backdrop()
@@ -50,18 +50,25 @@ struct GridView: View {
                     icons(screen: screen, iconSize: iconSize)
                         .opacity(model.open == nil ? 1 : 0.6)
                         .animation(.easeOut(duration: 0.18), value: model.open)
-                    if let slot = model.open, let entry = model.openApp {
+                    if let slot = model.open, let entry = model.openApp, !entry.windows.isEmpty {
                         if let frame = model.iconFrames[slot] {
                             // the id is out here so that each app's cards start closed and bloom again
                             FanView(model: model, entry: entry, icon: frame, screen: screen).id(entry.id)
                         }
                     }
+                    controls
+                        .position(x: screen.width / 2, y: 44)
+                        .onChange(of: model.focusTitle) { _, title in
+                            if let title, NSWorkspace.shared.isVoiceOverEnabled {
+                                AccessibilityNotification.Announcement(title).post()
+                            }
+                        }
                     Text(model.hint)
                         .font(.system(size: model.searching ? 16 : 12.5, weight: model.searching ? .semibold : .regular))
                         .lineLimit(1)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .background(.black.opacity(model.searching ? 0.8 : 0.65), in: Capsule())
-                        .frame(maxWidth: screen.width - 40)
+                        .frame(maxWidth: max(100, screen.width - 320))
                         .position(x: screen.width / 2, y: screen.height - 24)
                         .allowsHitTesting(false)
                         // read out as a search or a half-typed number changes it
@@ -83,6 +90,36 @@ struct GridView: View {
         }
         .ignoresSafeArea()
         .task { if background == .wallpaper { wallpaper = await captureWallpaper(of: display) } }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 14) {
+            Button {
+                if !model.searching { _ = model.key(0, text: WindowPrefs.search) }
+            } label: {
+                Label(model.searching ? (model.query.isEmpty ? "Type an app or window title" : model.query) : "Search  \(WindowPrefs.search)", systemImage: "magnifyingglass")
+                    .lineLimit(1).frame(maxWidth: 280, alignment: .leading)
+            }
+            if model.searching {
+                Text("\(model.found.count) matches").monospacedDigit()
+                    .accessibilityValue(model.hint)
+                    .accessibilityAdjustableAction { direction in
+                        model.nextHit(direction == .increment ? 1 : -1)
+                    }
+            }
+            Button { model.refresh() } label: {
+                Label(model.refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise")
+            }.disabled(model.refreshing)
+            if WindowPrefs.privacy || !CGPreflightScreenCaptureAccess() {
+                Button(WindowPrefs.privacy ? "Private previews" : "Enable previews", action: openSettings)
+            }
+            Button(model.searching ? "Esc  Exit search" : model.open == nil ? "Esc  Close" : "Esc  Back") { model.escape() }
+        }
+        .font(.system(size: 14, weight: .medium))
+        .buttonStyle(.plain).padding(.horizontal, 18).padding(.vertical, 10)
+        .background(.black.opacity(0.82), in: Capsule())
+        .overlay(Capsule().stroke(model.searching ? Color.accentColor : .white.opacity(0.22), lineWidth: 2))
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var settingsButton: some View {
@@ -162,7 +199,7 @@ struct GridView: View {
                     // over the icon, so the label needs no extra room in the cell
                     .overlay(alignment: .top) {
                         if count == 0 {
-                            Text("not seen yet").font(.system(size: 11, weight: .semibold)).fixedSize()
+                            Text(entry.unread ? "App busy" : "No windows").font(.system(size: 11, weight: .semibold)).fixedSize()
                                 .padding(.horizontal, 7).padding(.vertical, 2)
                                 .background(.black.opacity(0.75), in: Capsule()).padding(.top, size * 0.22)
                         }
@@ -177,10 +214,13 @@ struct GridView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(count == 0 ? "No accessible window yet. Open a window on this desktop, then click Refresh. Check Accessibility in Settings if it stays empty." : entry.name)
+        .accessibilityAction(named: "Show windows") { model.choose(app: slot) }
+        .snapDrag(count == 1 ? entry.windows.first : nil, app: entry.app)
         .opacity(model.dimmed(slot: slot) ? 0.2 : 1)
         .onHover { inside in if inside { model.hover(app: slot) } else { model.leave(app: slot) } }
         .accessibilityLabel(count > 0 ? "\(entry.name), \(counted(count, "window"))"
-                                      : "\(entry.name), no windows seen yet, opens the app")
+                                      : "\(entry.name), no accessible windows, open the app and refresh")
     }
 }
 
@@ -296,7 +336,7 @@ private struct SeatView: View {
             let state = [window.minimized ? "minimised" : nil, window.here ? nil : "saved from another desktop"]
                 .compactMap { $0 }.joined(separator: ", ")
             // the pointer area stays put while the card lifts, so a card cannot slide out from under the pointer
-            Button { model.pick(window, of: entry.app) } label: {
+            Button { model.click(window, of: entry.app) } label: {
                 VStack(spacing: 0) {
                     ZStack {
                         if let preview = model.previews[window.id] {
@@ -304,12 +344,17 @@ private struct SeatView: View {
                             Image(decorative: preview, scale: 1).resizable().scaledToFit().padding(5)
                         } else {
                             LinearGradient(colors: [appTint(entry.app).opacity(0.55), Color(white: 0.14)], startPoint: .top, endPoint: .bottom)
-                            AppImage(app: entry.app, size: 44)
+                            VStack {
+                                AppImage(app: entry.app, size: 44)
+                                if model.missingPictures.contains(window.id) && !WindowPrefs.privacy {
+                                    Text("Preview unavailable").font(.caption2)
+                                }
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(window.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        Text(window.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(2)
                         if !state.isEmpty {
                             Text(state).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                         }
@@ -326,6 +371,7 @@ private struct SeatView: View {
                         .foregroundStyle(.black).frame(minWidth: 26, minHeight: 26)
                         .background(.white, in: RoundedRectangle(cornerRadius: 7)).offset(x: -6, y: -8)
                 }
+                .overlay { SelectionMark(id: window.id) }
                 .shadow(color: picked ? pickBlue.opacity(0.8) : .black.opacity(0.5), radius: picked ? 16 : 10, y: picked ? 2 : 6)
                 .rotationEffect(.degrees(picked && lifts ? 0 : tilt))
                 .scaleEffect(picked ? (lifts ? 1.07 : 1.03) : 1)
@@ -338,7 +384,10 @@ private struct SeatView: View {
             .overlay(alignment: .topTrailing) { controls(window, picked: picked) }
             .brightness(model.dimmed(app: entry.id, seat: index) ? -0.2 : 0)
             .saturation(model.dimmed(app: entry.id, seat: index) ? 0.3 : 1)
-            .help(window.title)
+            .accessibilityAction(named: "Read full title") { AccessibilityNotification.Announcement(window.title).post() }
+            .accessibilityAction(named: "Add or remove from arrangement") { PanelPicker.shared.toggle(window, app: entry.app) }
+            .snapDrag(window, app: entry.app)
+            .help("\(window.title) · \(model.previewHelp(window))")
             .onHover { inside in
                 if inside { model.point(atCard: index) }
             }
@@ -365,14 +414,14 @@ private struct LookView: View {
 
     var body: some View {
         if let window = entry.seats[seat], medium, let zone = model.zone {
-            let frame = lookFrame(avoiding: zone, screen: screen)
+            let frame = lookFrame(avoiding: zone, screen: screen, size: CGSize(width: 660, height: 480))
             VStack(spacing: 8) {
                 if let image = model.largePreview {
                     Image(decorative: image, scale: 1).resizable().scaledToFit()
                 } else {
                     AppImage(app: entry.app, size: 96)
                 }
-                Text("\(entry.name): \(window.title)").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text("\(entry.name): \(window.title)").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
             .frame(width: frame.width, height: frame.height)
@@ -389,9 +438,9 @@ private struct LookView: View {
                     } else {
                         AppImage(app: entry.app, size: 128)
                     }
-                    Text("\(entry.name): \(window.title)").font(.system(size: 17, weight: .semibold)).lineLimit(2)
+                    Text("\(entry.name): \(window.title)").font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: min(900, screen.width * 0.8), maxHeight: screen.height * 0.75)
+                .frame(maxWidth: screen.width * 0.9, maxHeight: screen.height * 0.86)
                 .fixedSize(horizontal: false, vertical: model.largePreview == nil)
             }
             .allowsHitTesting(false)
@@ -410,7 +459,7 @@ private struct FanView: View {
     var body: some View {
         let seats = model.fanPlaces(entry)
         let capped = seats < entry.seats.count
-        let card = seats == 1 ? CGSize(width: 200, height: 180) : CGSize(width: 122, height: 156)
+        let card = seats == 1 ? CGSize(width: 290, height: 220) : CGSize(width: 176, height: 174)
         // many windows make more rows, each one a hand like the others
         let perRow = wallPerRow(seats), rows = (seats + perRow - 1) / perRow
         let spacing = fanSpacing(seats: perRow, cardWidth: card.width, screenWidth: screen.width)
