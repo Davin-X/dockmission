@@ -325,16 +325,19 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     }
 
     @objc private func saveWorkspace() {
+        // saved first, so it is the one that gets focus and stays on top after a restore
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         Task {
             let apps = await workspaceWindows()
             var positions: [SavedPosition] = []
-            for (bundle, choices) in apps {
+            for (bundle, choices) in apps.sorted(by: { ($0.key == front ? 0 : 1, $0.key) < ($1.key == front ? 0 : 1, $1.key) }) {
                 for (index, choice) in choices.enumerated() where !choice.app.isHidden && !choice.window.minimized {
                     guard canTile(choice.window), let rect = frame(of: choice.window.element),
                           let screen = NSScreen.screens.first(where: { panelArea($0).intersects(rect) &&
                               topLeft($0.frame, primaryHeight: NSScreen.screens[0].frame.height).contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { continue }
                     positions.append(SavedPosition(bundle: bundle, ordinal: index, display: screen.workspaceID,
-                                                   frame: rect, area: panelArea(screen)))
+                                                   frame: rect, area: panelArea(screen),
+                                                   number: windowNumber?(choice.window.element)))
                 }
             }
             let alert = NSAlert()
@@ -345,7 +348,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
                 return
             }
             alert.messageText = "Save workspace"
-            alert.informativeText = "Saves positions for \(positions.count) windows. Hidden and minimised windows are not saved. Restore matches open windows by app and order."
+            alert.informativeText = "Saves positions for \(positions.count) windows. Hidden and minimised windows are not saved. Restore moves the same windows back; a reopened window takes the nearest place of its app."
             let name = NSTextField(string: "Workspace \(SavedWorkspace.all.count + 1)")
             name.frame.size = CGSize(width: 280, height: 26)
             alert.accessoryView = name
@@ -367,15 +370,17 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         Task {
             let apps = await workspaceWindows()
             let screens = NSScreen.screens.filter { !WindowPrefs.excludes(panelArea($0), in: WindowPrefs.excludedDisplays()) }
-            var choices: [PanelChoice] = []
-            var frames: [CGRect] = []
-            for position in workspace.windows {
-                guard let windows = apps[position.bundle], windows.indices.contains(position.ordinal),
-                      let screen = screens.first(where: { $0.workspaceID == position.display }),
-                      canTile(windows[position.ordinal].window) else { continue }
-                choices.append(windows[position.ordinal])
-                frames.append(position.resolve(in: panelArea(screen)))
+            let targets: [(bundle: String, ordinal: Int, number: UInt32?, frame: CGRect)] = workspace.windows.compactMap { position in
+                guard let screen = screens.first(where: { $0.workspaceID == position.display }) else { return nil }
+                return (position.bundle, position.ordinal, position.number, position.resolve(in: panelArea(screen)))
             }
+            let open = apps.mapValues { $0.map { choice -> (number: UInt32?, frame: CGRect)? in
+                guard canTile(choice.window), let rect = frame(of: choice.window.element) else { return nil }
+                return (windowNumber?(choice.window.element), rect)
+            } }
+            let matches = matchWorkspace(targets, open: open)
+            let choices = matches.compactMap { apps[targets[$0.wanted].bundle]?[$0.window] }
+            let frames = matches.map { targets[$0.wanted].frame }
             if choices.count < workspace.windows.count {
                 let alert = NSAlert()
                 alert.messageText = "Matched \(choices.count) of \(workspace.windows.count) windows"
@@ -387,7 +392,12 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
             }
             guard let screen = screens.first else { return }
             LayoutPreview.shared.show(frames, choices: choices, on: screen) {
-                _ = self.place(choices, frames: frames, starting: true)
+                if !self.place(choices, frames: frames, starting: true) {
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn’t move a window. It may have closed or changed."
+                    NSApp.activate(ignoringOtherApps: true)
+                    alert.runModal()
+                }
             }
         }
     }
