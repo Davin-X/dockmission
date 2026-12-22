@@ -56,6 +56,7 @@ Mission Control reshuffles your windows every time you open it. Dockmission does
 | **Full grid** | Every running app with windows, alphabetical the first time, then in the same order. When an app quits, the ones after it move up. |
 | **Window cards** | Hover or click an app to fan out its windows, up to 7 in a row. Past 14, a "more" card shows the rest. Cards show pictures of each window. |
 | **Dock cards** | Point at an app in the Dock to see its windows above or beside the icon. Rest on a card for a medium, then a large preview. Red and yellow buttons close or minimise. |
+| **Second menu bar** | Off by default. On a Mac with a notch, rest the pointer on the notch to get a small bar with the menu bar items of other apps that do not fit. Click one to open its menu |
 | **Fast switching** | An app with one window switches straight to it on click. Resting on another Dock icon swaps the open cards, or closes them if it has no windows. Switching apps closes them too. |
 | **Keyboard first** | Letters pick an app, numbers pick a window, `Tab` steps through apps, `/` searches, `Space` previews, arrows and `Return` work, `Esc` goes back. |
 | **Stable seats** | A window you close in its app leaves its seat empty, and the app's next window takes the first empty seat. The grid's own red button moves later windows up instead. |
@@ -198,6 +199,7 @@ Sources/Dockmission/
   HotKey.swift      the system-wide shortcut
   Strip.swift       the stage strip
   Swipe.swift       trackpad swipes (private framework)
+  ExtrasBar.swift   the second menu bar under the notch
   Updates.swift     asking GitHub for a newer release
   Stall.swift       records what the app was doing when it stopped responding
 Tests/DockmissionTests/   unit tests
