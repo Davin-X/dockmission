@@ -147,6 +147,7 @@ struct SettingsView: View {
     /// Read here so the switch follows the menu bar menu; changing it goes through the model, which starts or stops the strip.
     @AppStorage(Prefs.stageKey) private var stage = false
     @AppStorage(CardRest.key) private var cardRest = CardRest.steps.rawValue
+    @AppStorage(ExtrasBar.key) private var secondMenuBar = false
 
     var body: some View {
         Form {
@@ -197,6 +198,11 @@ struct SettingsView: View {
                 }
                 .disabled(!dockCards)
                 caption("Works with a Dock at the bottom or the side, on any screen.")
+            }
+            Section("Menu bar") {
+                Toggle("Second menu bar", isOn: $secondMenuBar)
+                    .onChange(of: secondMenuBar) { ExtrasBar.shared.update() }
+                caption("Rest the pointer on the notch to see only the menu bar items that do not fit. Needs a screen with a notch.")
             }
             Section("Permissions") {
                 permission("Accessibility", granted: model.accessibility, pane: "Accessibility",

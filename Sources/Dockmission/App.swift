@@ -127,6 +127,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
             }
         }
         Task { await checkForUpdates() }
+        ExtrasBar.shared.update()
         NSApp.mainMenu = mainMenu()
         // asks macOS to show its own permission prompt; only the user can grant it
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
