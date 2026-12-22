@@ -374,9 +374,9 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
                 guard let screen = screens.first(where: { $0.workspaceID == position.display }) else { return nil }
                 return (position.bundle, position.ordinal, position.number, position.resolve(in: panelArea(screen)))
             }
-            let open = apps.mapValues { $0.map { choice -> (number: UInt32?, frame: CGRect)? in
+            let open = apps.mapValues { $0.map { choice -> (number: UInt32?, frame: CGRect, minimized: Bool)? in
                 guard canTile(choice.window), let rect = frame(of: choice.window.element) else { return nil }
-                return (windowNumber?(choice.window.element), rect)
+                return (windowNumber?(choice.window.element), rect, choice.window.minimized)
             } }
             let matches = matchWorkspace(targets, open: open)
             let choices = matches.compactMap { apps[targets[$0.wanted].bundle]?[$0.window] }

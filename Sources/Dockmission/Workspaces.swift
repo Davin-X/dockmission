@@ -27,22 +27,22 @@ struct SavedPosition: Codable {
 }
 
 /// Which open window takes each saved place: the same window while it exists, else the closest of its app.
-/// The ordinal only settles windows stacked in one spot. `open` holds nil for a window that cannot be placed.
+/// Minimised windows go last, and the ordinal only settles windows stacked in one spot. `open` holds nil for a window that cannot be placed.
 /// shortcut: after a reboot a number can be reused by another window of the app; the preview shows the titles.
 func matchWorkspace(_ wanted: [(bundle: String, ordinal: Int, number: UInt32?, frame: CGRect)],
-                    open: [String: [(number: UInt32?, frame: CGRect)?]]) -> [(wanted: Int, window: Int)] {
-    var pairs: [(wanted: Int, window: Int, other: Int, distance: CGFloat, drift: Int)] = []
+                    open: [String: [(number: UInt32?, frame: CGRect, minimized: Bool)?]]) -> [(wanted: Int, window: Int)] {
+    var pairs: [(wanted: Int, window: Int, other: Int, minimized: Int, distance: CGFloat, drift: Int)] = []
     for (i, saved) in wanted.enumerated() {
         for (j, window) in (open[saved.bundle] ?? []).enumerated() {
             guard let window else { continue }
             let distance = abs(window.frame.minX - saved.frame.minX) + abs(window.frame.minY - saved.frame.minY)
                 + abs(window.frame.width - saved.frame.width) + abs(window.frame.height - saved.frame.height)
             let other = saved.number != nil && saved.number == window.number ? 0 : 1
-            pairs.append((i, j, other, distance, abs(saved.ordinal - j)))
+            pairs.append((i, j, other, window.minimized ? 1 : 0, distance, abs(saved.ordinal - j)))
         }
     }
     var taken: [String: Set<Int>] = [:], matched: [Int: Int] = [:]
-    for pair in pairs.sorted(by: { ($0.other, $0.distance, $0.drift) < ($1.other, $1.distance, $1.drift) }) {
+    for pair in pairs.sorted(by: { ($0.other, $0.minimized, $0.distance, $0.drift) < ($1.other, $1.minimized, $1.distance, $1.drift) }) {
         let bundle = wanted[pair.wanted].bundle
         guard matched[pair.wanted] == nil, taken[bundle]?.contains(pair.window) != true else { continue }
         matched[pair.wanted] = pair.window

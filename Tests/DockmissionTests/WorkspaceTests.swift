@@ -33,12 +33,15 @@ import Testing
     let wanted: [(bundle: String, ordinal: Int, number: UInt32?, frame: CGRect)] =
         [("a", 0, 11, left), ("a", 1, 12, right), ("gone", 0, 13, left)]
     // the two windows have been dragged across: the numbers put each back where it was
-    #expect(matchWorkspace(wanted, open: ["a": [(11, right), (12, left)]]).map(\.window) == [0, 1])
+    #expect(matchWorkspace(wanted, open: ["a": [(11, right, false), (12, left, false)]]).map(\.window) == [0, 1])
     // reopened, so new numbers: the nearest window wins, whatever the order, and nil cannot be placed
-    let reopened = matchWorkspace(wanted, open: ["a": [(21, right.offsetBy(dx: 4, dy: 0)), nil, (22, left)]])
+    let reopened = matchWorkspace(wanted, open: ["a": [(21, right.offsetBy(dx: 4, dy: 0), false), nil, (22, left, false)]])
     #expect(reopened.map(\.wanted) == [0, 1])
     #expect(reopened.map(\.window) == [2, 0])
     // stacked windows fall back to their order, and one window fills only one place
-    #expect(matchWorkspace(wanted, open: ["a": [(nil, left), (nil, left)]]).map(\.window) == [0, 1])
-    #expect(matchWorkspace(wanted, open: ["a": [(nil, right)]]).map(\.wanted) == [1])
+    #expect(matchWorkspace(wanted, open: ["a": [(nil, left, false), (nil, left, false)]]).map(\.window) == [0, 1])
+    #expect(matchWorkspace(wanted, open: ["a": [(nil, right, false)]]).map(\.wanted) == [1])
+    // a minimised window in the saved spot loses to a visible one, unless it is the same window
+    #expect(matchWorkspace([("a", 0, 11, left)], open: ["a": [(21, left, true), (22, right, false)]]).map(\.window) == [1])
+    #expect(matchWorkspace([("a", 0, 11, left)], open: ["a": [(11, left, true), (22, left, false)]]).map(\.window) == [0])
 }
