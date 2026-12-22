@@ -150,7 +150,7 @@ Minimized, full-screen and fixed-size windows are skipped. If too few windows qu
 
 Menu layouts and numbered picks show a preview first. Choose **Apply** or **Cancel**. During a drag, the outlines show the layout and releasing the card applies it. **Undo Window Arrangement** restores the previous positions for the last arrangement, including a partially filled layout.
 
-**Workspaces → Save Current Workspace** stores visible resizable window positions by display, app and window order. Restore previews the matching open windows on connected displays. Check the titles before applying if windows have been reordered. A workspace stores its name and positions locally without screenshots or window titles. It does not launch closed apps.
+**Workspaces → Save Current Workspace** stores visible resizable window positions by display and app. Restore moves the same windows back; a window reopened since then takes the nearest saved position of its app. It previews the result on connected displays, so check the titles before applying if windows were reopened. A workspace stores its name and positions locally without screenshots or window titles. It does not launch closed apps.
 
 ## Stage strip
 
