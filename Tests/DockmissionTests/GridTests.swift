@@ -2,6 +2,12 @@ import AppKit
 import Testing
 @testable import Dockmission
 
+/// Waits for a timer's result: on a busy Mac timers run late, so a fixed wait fails by chance.
+@MainActor private func settle(_ done: () -> Bool) async throws {
+    let end = ContinuousClock.now + .seconds(20)
+    while !done(), ContinuousClock.now < end { try await Task.sleep(for: .seconds(0.02)) }
+}
+
 @MainActor @Test func cardsCloseOnlyOnceThePointerLeavesTheirArea() async throws {
     let window = Window(id: 1, title: "Sample", minimized: false, element: AXUIElementCreateSystemWide())
     let model = GridModel(trusted: true, apps: [AppWindows(app: .current, seats: [window]),
@@ -12,7 +18,7 @@ import Testing
     try await Task.sleep(for: .seconds(0.3))
     #expect(model.open == nil)
     model.hover(app: 0)
-    try await Task.sleep(for: .seconds(0.3))
+    try await settle { model.open == 0 }
     // resting on an app with no windows does not close them
     model.hover(app: 1)
     try await Task.sleep(for: .seconds(0.5))
@@ -25,7 +31,7 @@ import Testing
     try await Task.sleep(for: .seconds(0.8))
     #expect(model.open == 0)
     model.pointer(at: CGPoint(x: 500, y: 500))
-    try await Task.sleep(for: .seconds(0.8))
+    try await settle { model.open == nil }
     #expect(model.open == nil)
     // a click pins them
     model.choose(app: 0)
@@ -87,7 +93,7 @@ import Testing
     #expect(picked == [12, 3])
     // left alone, the number typed opens after a moment
     press("1")
-    try await Task.sleep(for: .seconds(1.5))
+    try await settle { picked.count == 3 }
     #expect(picked == [12, 3, 1])
     // and not once the grid is out of sight
     press("1")
@@ -263,7 +269,7 @@ import Testing
     let model = sample()
     model.iconFrames = [0: CGRect(x: 0, y: 0, width: 100, height: 100), 2: CGRect(x: 120, y: 0, width: 100, height: 100)]
     model.hover(app: 0)
-    try await Task.sleep(for: .seconds(0.3))
+    try await settle { model.open == 0 }
     #expect(model.open == 0)
     // over a card that lies on the other icon: stays
     model.cards = [CGRect(x: 110, y: 0, width: 60, height: 100)]
@@ -272,7 +278,7 @@ import Testing
     #expect(model.open == 0)
     // on the part of the icon no card covers: switches, with no hover event
     model.pointer(at: CGPoint(x: 200, y: 50))
-    try await Task.sleep(for: .seconds(0.4))
+    try await settle { model.open == 2 }
     #expect(model.open == 2)
 }
 
