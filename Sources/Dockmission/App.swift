@@ -325,6 +325,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     @objc private func deleteWorkspace(_ item: NSMenuItem) {
         guard SavedWorkspace.all.indices.contains(item.tag) else { return }
         let name = SavedWorkspace.all[item.tag].name
+        putGridAway()
         let alert = NSAlert()
         alert.messageText = "Delete “\(name)”?"
         alert.informativeText = "This can’t be undone. Your windows stay as they are."
@@ -491,11 +492,16 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
 
     /// An alert run from inside a task would hold up the main queue, swipes included, until closed.
     private func afterTask(_ show: @escaping @MainActor () -> Void) {
-        RunLoop.main.perform { MainActor.assumeIsolated { show() } }
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                // or the grid would cover the alert
+                self.putGridAway()
+                show()
+            }
+        }
     }
 
     private func tellUpdate(_ answered: Bool) {
-        putGridAway()
         let alert = NSAlert()
         let found = answered ? newerVersion : nil
         if !answered {
@@ -650,7 +656,8 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
 
     @objc func show() {
         strip.cancelSwitch()
-        guard opening == nil else { return }
+        // over an open alert the grid would get no clicks or keys
+        guard opening == nil, NSApp.modalWindow == nil else { return }
         dock.hide("grid opened", atOnce: true)
         if !(panel.isVisible && NSApp.isActive) {
             // nil when it is us, with Settings in front: closing the grid should then leave that there
