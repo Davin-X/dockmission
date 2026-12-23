@@ -32,6 +32,7 @@ enum Prefs {
     let swipeAvailable: Bool
     private(set) var accessibility = false
     private(set) var screenRecording = false
+    private(set) var hasNotch = false
     private(set) var swipesTaken: Set<Int> = []
     private(set) var loginStatus = SMAppService.Status.notRegistered
     private(set) var loginNote: String?
@@ -61,6 +62,7 @@ enum Prefs {
     func refresh() {
         accessibility = AXIsProcessTrusted()
         screenRecording = CGPreflightScreenCaptureAccess()
+        hasNotch = NSScreen.screens.contains { $0.auxiliaryTopLeftArea != nil }
         swipesTaken = swipesTakenByMacOS()
         loginStatus = SMAppService.mainApp.status
     }
@@ -202,6 +204,8 @@ struct SettingsView: View {
             Section("Menu bar") {
                 Toggle("Second menu bar", isOn: $secondMenuBar)
                     .onChange(of: secondMenuBar) { ExtrasBar.shared.update() }
+                    // on stays switchable, for a laptop used with its lid closed
+                    .disabled(!model.hasNotch && !secondMenuBar)
                 caption("Rest the pointer on the notch to see only the menu bar items that do not fit. Needs a screen with a notch.")
             }
             Section("Permissions") {

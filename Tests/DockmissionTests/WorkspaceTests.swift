@@ -45,3 +45,9 @@ import Testing
     #expect(matchWorkspace([("a", 0, 11, left)], open: ["a": [(21, left, true), (22, right, false)]]).map(\.window) == [1])
     #expect(matchWorkspace([("a", 0, 11, left)], open: ["a": [(11, left, true), (22, left, false)]]).map(\.window) == [0])
 }
+
+@Test func suggestedWorkspaceNameIsFree() {
+    #expect(freeWorkspaceName(taken: []) == "Workspace 1")
+    #expect(freeWorkspaceName(taken: ["Workspace 2"]) == "Workspace 1")
+    #expect(freeWorkspaceName(taken: ["Workspace 1", "Work", "Workspace 2"]) == "Workspace 3")
+}

@@ -51,6 +51,13 @@ func matchWorkspace(_ wanted: [(bundle: String, ordinal: Int, number: UInt32?, f
     return matched.sorted { $0.key < $1.key }.map { (wanted: $0.key, window: $0.value) }
 }
 
+/// The first number not in use, as counting the list would repeat a name after a delete.
+func freeWorkspaceName(taken: [String]) -> String {
+    var number = 1
+    while taken.contains("Workspace \(number)") { number += 1 }
+    return "Workspace \(number)"
+}
+
 struct SavedWorkspace: Codable {
     let name: String
     let windows: [SavedPosition]

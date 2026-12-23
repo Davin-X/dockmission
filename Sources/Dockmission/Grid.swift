@@ -101,7 +101,7 @@ struct GridView: View {
                     .lineLimit(1).frame(maxWidth: 280, alignment: .leading)
             }
             if model.searching {
-                Text("\(model.found.count) matches").monospacedDigit()
+                Text("\(model.found.count) \(model.found.count == 1 ? "match" : "matches")").monospacedDigit()
                     .accessibilityValue(model.hint)
                     .accessibilityAdjustableAction { direction in
                         model.nextHit(direction == .increment ? 1 : -1)
@@ -333,7 +333,7 @@ private struct SeatView: View {
     var body: some View {
         if let window = entry.seats[index] {
             let picked = model.cardCursor == index
-            let state = [window.minimized ? "minimised" : nil, window.here ? nil : "saved from another desktop"]
+            let state = [window.minimized ? "minimised" : nil, window.here ? nil : "other desktop"]
                 .compactMap { $0 }.joined(separator: ", ")
             // the pointer area stays put while the card lifts, so a card cannot slide out from under the pointer
             Button { model.click(window, of: entry.app) } label: {

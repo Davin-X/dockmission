@@ -186,8 +186,8 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     }
 
     private func nameShowItem() {
-        showItem.title = settingsModel.shortcutWorks ? "Show windows (\(settingsModel.shortcut.title))"
-            : "Show windows (\(settingsModel.shortcut.title) is taken)"
+        showItem.title = settingsModel.shortcutWorks ? "Show Windows (\(settingsModel.shortcut.title))"
+            : "Show Windows (\(settingsModel.shortcut.title) is taken)"
     }
 
     /// Never on screen, as we have no menu bar of our own, but it is what makes ⌘, ⌘W and ⌘Q work in our windows.
@@ -221,7 +221,22 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
         arrange(layout)
     }
 
+    /// Without Accessibility no window can be read or moved, so say that instead of finding none.
+    private func canMoveWindows() -> Bool {
+        if AXIsProcessTrusted() { return true }
+        putGridAway()
+        let alert = NSAlert()
+        alert.messageText = "Dockmission needs Accessibility permission"
+        alert.informativeText = "It is needed to read and move windows. Allow it under Permissions in Settings."
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { showSettings() }
+        return false
+    }
+
     private func arrange(_ layout: PanelLayout) {
+        guard canMoveWindows() else { return }
         guard let primary = NSScreen.screens.first else { return }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? primary
         guard !WindowPrefs.excludes(panelArea(screen), in: WindowPrefs.excludedDisplays()) else { NSSound.beep(); return }
@@ -309,6 +324,17 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
 
     @objc private func deleteWorkspace(_ item: NSMenuItem) {
         guard SavedWorkspace.all.indices.contains(item.tag) else { return }
+        let name = SavedWorkspace.all[item.tag].name
+        putGridAway()
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(name)”?"
+        alert.informativeText = "This can’t be undone. Your windows stay as they are."
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        // the list is looked at again, as it could change while the alert was open
+        guard alert.runModal() == .alertFirstButtonReturn, SavedWorkspace.all.indices.contains(item.tag),
+              SavedWorkspace.all[item.tag].name == name else { return }
         SavedWorkspace.all.remove(at: item.tag)
         rebuildWorkspaces()
     }
@@ -326,6 +352,7 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     }
 
     @objc private func saveWorkspace() {
+        guard canMoveWindows() else { return }
         // saved first, so it is the one that gets focus and stays on top after a restore
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         Task {
@@ -341,32 +368,36 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
                                                    number: windowNumber?(choice.window.element)))
                 }
             }
-            let alert = NSAlert()
-            guard !positions.isEmpty else {
-                alert.messageText = "Open a resizable window to save a workspace."
-                NSApp.activate(ignoringOtherApps: true)
-                alert.runModal()
-                return
-            }
-            alert.messageText = "Save workspace"
-            alert.informativeText = "Saves positions for \(positions.count) windows. Hidden and minimised windows are not saved. Restore moves the same windows back; a reopened window takes the nearest place of its app."
-            let name = NSTextField(string: "Workspace \(SavedWorkspace.all.count + 1)")
-            name.frame.size = CGSize(width: 280, height: 26)
-            alert.accessoryView = name
-            alert.window.initialFirstResponder = name
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-            let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { return }
-            SavedWorkspace.all.append(SavedWorkspace(name: title, windows: positions))
-            rebuildWorkspaces()
+            afterTask { self.nameWorkspace(positions) }
         }
     }
 
+    private func nameWorkspace(_ positions: [SavedPosition]) {
+        let alert = NSAlert()
+        guard !positions.isEmpty else {
+            alert.messageText = "Open a resizable window to save a workspace."
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        }
+        alert.messageText = "Save workspace"
+        alert.informativeText = "Saves positions for \(positions.count) windows. Hidden and minimised windows are not saved. Restore moves the same windows back; a reopened window takes the nearest place of its app."
+        let name = NSTextField(string: freeWorkspaceName(taken: SavedWorkspace.all.map(\.name)))
+        name.frame.size = CGSize(width: 280, height: 26)
+        alert.accessoryView = name
+        alert.window.initialFirstResponder = name
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        SavedWorkspace.all.append(SavedWorkspace(name: title, windows: positions))
+        rebuildWorkspaces()
+    }
+
     @objc private func loadWorkspace(_ item: NSMenuItem) {
-        guard SavedWorkspace.all.indices.contains(item.tag) else { return }
+        guard canMoveWindows(), SavedWorkspace.all.indices.contains(item.tag) else { return }
         let workspace = SavedWorkspace.all[item.tag]
         Task {
             let apps = await workspaceWindows()
@@ -382,23 +413,27 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
             let matches = matchWorkspace(targets, open: open)
             let choices = matches.compactMap { apps[targets[$0.wanted].bundle]?[$0.window] }
             let frames = matches.map { targets[$0.wanted].frame }
-            if choices.count < workspace.windows.count {
+            afterTask { self.confirmRestore(choices, frames: frames, of: workspace.windows.count, on: screens.first) }
+        }
+    }
+
+    private func confirmRestore(_ choices: [PanelChoice], frames: [CGRect], of saved: Int, on screen: NSScreen?) {
+        if choices.count < saved {
+            let alert = NSAlert()
+            alert.messageText = "Matched \(choices.count) of \(saved) windows"
+            alert.informativeText = "Reconnect the saved display or reopen missing windows to restore the complete workspace."
+            if !choices.isEmpty { alert.addButton(withTitle: "Preview matches") }
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn, !choices.isEmpty else { return }
+        }
+        guard let screen else { return }
+        LayoutPreview.shared.show(frames, choices: choices, on: screen) {
+            if !self.place(choices, frames: frames, starting: true) {
                 let alert = NSAlert()
-                alert.messageText = "Matched \(choices.count) of \(workspace.windows.count) windows"
-                alert.informativeText = "Reconnect the saved display or reopen missing windows to restore the complete workspace."
-                if !choices.isEmpty { alert.addButton(withTitle: "Preview matches") }
-                alert.addButton(withTitle: "Cancel")
+                alert.messageText = "Couldn’t move a window. It may have closed or changed."
                 NSApp.activate(ignoringOtherApps: true)
-                guard alert.runModal() == .alertFirstButtonReturn, !choices.isEmpty else { return }
-            }
-            guard let screen = screens.first else { return }
-            LayoutPreview.shared.show(frames, choices: choices, on: screen) {
-                if !self.place(choices, frames: frames, starting: true) {
-                    let alert = NSAlert()
-                    alert.messageText = "Couldn’t move a window. It may have closed or changed."
-                    NSApp.activate(ignoringOtherApps: true)
-                    alert.runModal()
-                }
+                alert.runModal()
             }
         }
     }
@@ -451,13 +486,22 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
     @objc private func checkNow() {
         Task {
             let answered = await checkForUpdates(asked: true)
-            // an alert run from inside this task would hold up the main queue, swipes included, until closed
-            RunLoop.main.perform { MainActor.assumeIsolated { self.tellUpdate(answered) } }
+            afterTask { self.tellUpdate(answered) }
+        }
+    }
+
+    /// An alert run from inside a task would hold up the main queue, swipes included, until closed.
+    private func afterTask(_ show: @escaping @MainActor () -> Void) {
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                // or the grid would cover the alert
+                self.putGridAway()
+                show()
+            }
         }
     }
 
     private func tellUpdate(_ answered: Bool) {
-        putGridAway()
         let alert = NSAlert()
         let found = answered ? newerVersion : nil
         if !answered {
@@ -612,7 +656,8 @@ func onReadOnlyVolume(_ url: URL) -> Bool {
 
     @objc func show() {
         strip.cancelSwitch()
-        guard opening == nil else { return }
+        // over an open alert the grid would get no clicks or keys
+        guard opening == nil, NSApp.modalWindow == nil else { return }
         dock.hide("grid opened", atOnce: true)
         if !(panel.isVisible && NSApp.isActive) {
             // nil when it is us, with Settings in front: closing the grid should then leave that there
